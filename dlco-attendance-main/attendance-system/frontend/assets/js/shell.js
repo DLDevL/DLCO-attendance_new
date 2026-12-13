@@ -5,8 +5,8 @@
    ───────────────────────────────────────────── */
 import { html, mount, $, $$, icons } from './core/html.js';
 import { destroyCharts } from './core/charts.js';
-import { getAuth, isTeacher } from './core/api.js';
-import { isMock, getSource, listLeaveRequests, myWarnings } from './data/services.js';
+import { getAuth, isAdmin } from './core/api.js';
+import { isMock, getSource, listLeaveRequests, myWarnings, getStaff } from './data/services.js';
 import { Avatar, Icon } from './components.js';
 import { getProfile } from './auth.js';
 import { getTheme, toggleTheme } from './core/theme.js';
@@ -22,12 +22,17 @@ function paintThemeToggle(btn, animate = false) {
 
 export const APP_NAME = 'Attendance Register';
 
+/* The admin portal has everything except attendance; that is the teacher portal's job. */
 export const NAV = {
   teacher: [
-    { id: 'overview', label: 'Overview', icon: 'layout-dashboard' },
+    { id: 'my-subjects', label: 'My Subjects', icon: 'book-open' },
     { id: 'attendance', label: 'Attendance', icon: 'clipboard-check' },
+  ],
+  admin: [
+    { id: 'overview', label: 'Overview', icon: 'layout-dashboard' },
     { id: 'students', label: 'Students', icon: 'users' },
     { id: 'classes', label: 'Classes', icon: 'school' },
+    { id: 'staff', label: 'Staff', icon: 'briefcase' },
     { id: 'leaves', label: 'Leave Requests', icon: 'calendar-clock' },
     { id: 'reports', label: 'Reports', icon: 'chart-column' },
   ],
@@ -39,13 +44,16 @@ export const NAV = {
   ],
 };
 const EXTRA = ['profile', 'settings'];
-export const homeFor = (role) => (role === 'teacher' ? 'overview' : 'my-attendance');
+/** First page of each portal. Teachers are asked which subjects they want at every sign-in. */
+export const homeFor = (role) => ({ admin: 'overview', teacher: 'my-subjects' }[role] || 'my-attendance');
 
 const PAGES = {
-  overview: () => (isTeacher() ? import('./pages/overview.js') : import('./pages/student-overview.js')),
+  overview: () => (isAdmin() ? import('./pages/overview.js') : import('./pages/student-overview.js')),
   attendance: () => import('./pages/attendance.js'),
+  'my-subjects': () => import('./pages/my-subjects.js'),
   students: () => import('./pages/students.js'),
   classes: () => import('./pages/classes.js'),
+  staff: () => import('./pages/staff.js'),
   leaves: () => import('./pages/leaves.js'),
   reports: () => import('./pages/reports.js'),
   'my-attendance': () => import('./pages/my-attendance.js'),
@@ -65,14 +73,16 @@ export function displayName(user) {
 }
 export function roleLabel(user) {
   const p = getProfile(user?.email);
-  const r = p?.title || user?.role || 'student';
+  const r = user?.role || p?.title || 'student';
   return r.charAt(0).toUpperCase() + r.slice(1);
 }
 
 const NOTIFS = {
   teacher: [
-    { text: 'Some students are below 75% attendance', time: 'This week', href: '#/reports' },
     { text: 'Remember to mark today’s attendance', time: 'Today', href: '#/attendance' },
+  ],
+  admin: [
+    { text: 'Assign teachers to classes and subjects', time: 'Staff', href: '#/staff' },
   ],
   student: [
     { text: 'Check how many classes you can still skip', time: 'Today', href: '#/my-attendance' },
@@ -81,18 +91,18 @@ const NOTIFS = {
 
 export function startShell(root, { onLogout }) {
   const user = getAuth().user;
-  const role = user.role === 'teacher' ? 'teacher' : 'student';
+  const role = NAV[user.role] ? user.role : 'student';
   const tabs = NAV[role];
   const name = displayName(user);
   let cleanup = null;
   let token = 0;
 
   mount(root, html`
-    <header class="nav">
+    <header class="nav portal-${role}">
       <div class="nav-inner">
         <div class="row" style="gap:6px;flex-wrap:nowrap">
           <button class="icon-btn hamburger" data-drawer-open aria-label="Open menu">${Icon('menu')}</button>
-          <a href="#/overview" class="brand" aria-label="${APP_NAME} home"><span class="brand-mark">A</span><span class="brand-name">${APP_NAME}</span></a>
+          <a href="#/${homeFor(role)}" class="brand" aria-label="${APP_NAME} home"><span class="brand-mark">A</span><span class="brand-name">${APP_NAME}</span></a><span class="portal-tag">${roleLabel({ role })} portal</span>
         </div>
         <nav class="nav-tabs" aria-label="Primary">${tabs.map((t) => html`<a class="nav-tab" href="#/${t.id}" data-nav="${t.id}">${t.label}</a>`)}</nav>
         <div class="nav-right">
@@ -164,23 +174,26 @@ export function startShell(root, { onLogout }) {
     const tt = e.target.closest('[data-theme-toggle]');
     if (tt) { toggleTheme(); paintThemeToggle(tt, true); }
   };
-  /* Live items from the other portal: new requests for teachers, decisions + warnings for students. */
+  /* Live items from the other portals: requests for admins, decisions + warnings for students. */
   let notifsLoading = false;
   async function loadNotifs() {
     if (notifsLoading) return;
     notifsLoading = true;
     try {
       const items = [];
-      const reqs = await listLeaveRequests().catch(() => []);
-      if (role === 'teacher') {
+      if (role === 'admin') {
+        const [reqs, staff] = await Promise.all([listLeaveRequests().catch(() => []), getStaff().catch(() => ({ requests: [] }))]);
         const pending = reqs.filter((r) => r.status === 'pending').length;
+        const asks = staff.requests.length;
+        if (asks) items.push({ text: `${asks} subject choice${asks === 1 ? '' : 's'} from teachers to assign`, time: 'Staff', href: '#/staff' });
         if (pending) items.push({ text: `${pending} leave request${pending === 1 ? ' is' : 's are'} waiting for review`, time: 'From students', href: '#/leaves' });
-      } else {
+      } else if (role === 'student') {
+        const reqs = await listLeaveRequests().catch(() => []);
         reqs.filter((r) => r.status !== 'pending' && r.decidedAt).slice(0, 3).forEach((r) => items.push({
           text: `Your ${r.type.toLowerCase()} leave was ${r.status}`, time: String(r.decidedAt).slice(0, 10), href: '#/apply-leave',
         }));
         const w = (await myWarnings().catch(() => []))[0];
-        if (w) items.unshift({ text: 'Your teacher sent you a low-attendance warning', time: String(w.createdAt).slice(0, 10), href: '#/overview' });
+        if (w) items.unshift({ text: 'You have a low-attendance warning', time: String(w.createdAt).slice(0, 10), href: '#/overview' });
       }
       const box = $('[data-live-notifs]', root);
       if (!box) return;

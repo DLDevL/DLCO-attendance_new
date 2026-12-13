@@ -8,7 +8,7 @@
    ───────────────────────────────────────────── */
 const API = '/api';
 
-export const LOCAL = { classes: [], students: [], attendance: [], leaves: {} };
+export const LOCAL = { classes: [], students: [], attendance: [] };
 let USE_LOCAL = false;
 let AUTH = readJSON('attendance_auth');
 
@@ -17,7 +17,10 @@ function readJSON(key) {
 }
 
 export function getAuth() { return AUTH; }
+/** Staff = teachers and admins. Each has their own portal. */
+export function isStaff() { return isTeacher() || isAdmin(); }
 export function isTeacher() { return AUTH?.user?.role === 'teacher'; }
+export function isAdmin() { return AUTH?.user?.role === 'admin'; }
 export function setUseLocal(v) { USE_LOCAL = v; }
 export function usingLocal() { return USE_LOCAL; }
 
@@ -41,8 +44,10 @@ export function isAuthError(e) {
 export function isNetworkError(e) {
   if (!e) return false;
   if (e.name === 'TypeError') return true;            // fetch() network failure
-  if (e.name === 'SyntaxError') return true;          // non-JSON response (static host, proxy page)
-  return e.status >= 500;
+  if (e.name === 'SyntaxError') return true;          // non-JSON response (static host, proxy page, crashed function)
+  // Any JSON error reply came from our own server, so it was reached — even a 5xx
+  // (e.g. 501 "database isn't set up"). Show its message instead of "can't reach".
+  return false;
 }
 
 export async function api(method, path, body) {
@@ -64,23 +69,21 @@ export async function api(method, path, body) {
 /* ── Local fallback database (unchanged from the original) ── */
 
 export function loadLocal() {
-  try {
-    const primary = localStorage.getItem('att_db_v3');
-    if (primary) {
-      const parsed = JSON.parse(primary);
-      if (parsed && Array.isArray(parsed.students)) { Object.assign(LOCAL, parsed); return; }
-    }
-  } catch (e) {}
-  try {
-    const backup = localStorage.getItem('att_db_backup');
-    if (backup) {
-      const parsed = JSON.parse(backup);
-      if (parsed && Array.isArray(parsed.students)) {
-        Object.assign(LOCAL, parsed);
-        localStorage.setItem('att_db_v3', backup);
-      }
-    }
-  } catch (e) {}
+  for (const key of ['att_db_v3', 'att_db_backup']) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!Array.isArray(parsed?.students)) continue;
+      // Admins never see each other's data, even on a shared browser: the first one to use it owns it.
+      const me = AUTH?.user?.email;
+      if (isAdmin() && parsed.owner && parsed.owner !== me) return;
+      delete parsed.leaves;
+      (parsed.attendance || []).forEach((a) => { if (a.status === 'E' || a.status === 'CL') a.status = 'LV'; });
+      Object.assign(LOCAL, parsed);
+      if (isAdmin()) LOCAL.owner = me;
+      saveLocal();
+      return;
+    } catch (e) {}
+  }
 }
 
 export function saveLocal() {
@@ -96,8 +99,8 @@ function genId() { return 's' + Date.now() + Math.floor(Math.random() * 9999); }
 function localAPI(method, path, body) {
   const [base, qs] = path.split('?');
   const params = qs ? Object.fromEntries(new URLSearchParams(qs)) : {};
-  if (method !== 'GET' && !base.startsWith('/auth') && !isTeacher()) {
-    throw new Error('Teacher access required');
+  if (method !== 'GET' && !base.startsWith('/auth')) {
+    if (base === '/attendance' ? !isTeacher() : !isAdmin()) throw new Error(`Only ${base === '/attendance' ? 'teachers' : 'admins'} can do this`);
   }
   if (base === '/auth/me') return { user: AUTH?.user };
   if (base === '/auth/logout') return { message: 'Logged out' };
@@ -147,15 +150,6 @@ function localAPI(method, path, body) {
       saveLocal(); return { message: 'reset' };
     }
   }
-  if (base === '/leaves') {
-    if (method === 'GET') {
-      return { leaves: Object.entries(LOCAL.leaves || {}).map(([sid, l]) => ({ sid, el_total: l.el, cl_total: l.cl, el_used: l.elUsed || 0, cl_used: l.clUsed || 0 })) };
-    }
-    if (method === 'POST') {
-      LOCAL.leaves[body.sid] = { el: body.el_total, cl: body.cl_total, elUsed: body.el_used, clUsed: body.cl_used };
-      saveLocal(); return { message: 'Leaves updated' };
-    }
-  }
   if (base === '/report') {
     let stus = LOCAL.students;
     if (params.cls) stus = stus.filter(s => s.cls === params.cls);
@@ -165,14 +159,10 @@ function localAPI(method, path, body) {
       const present = recs.filter(a => a.status === 'P' || a.status === 'L').length;
       const absent = recs.filter(a => a.status === 'A').length;
       const late = recs.filter(a => a.status === 'L').length;
-      const elUsed = recs.filter(a => a.status === 'E').length;
-      const clUsed = recs.filter(a => a.status === 'CL').length;
-      const effectivePresent = present + elUsed + clUsed;
-      const pct = total > 0 ? Math.round((effectivePresent / total) * 100) : null;
-      const lvData = LOCAL.leaves[s.id] || { el: 0, cl: 0 };
+      const leave = recs.filter(a => a.status === 'LV').length;
+      const pct = total > 0 ? Math.round(((present + leave) / total) * 100) : null;
       return {
-        ...s, totalSessions: total, present, absent, late,
-        elUsed, clUsed, elAllotted: lvData.el, clAllotted: lvData.cl,
+        ...s, totalSessions: total, present, absent, late, leave,
         attendancePct: pct,
         status: pct === null ? 'no-data' : pct >= 75 ? 'good' : pct >= 50 ? 'warning' : 'low'
       };
