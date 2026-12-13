@@ -29,20 +29,23 @@ const LAST = ['Sharma', 'Verma', 'Patel', 'Reddy', 'Iyer', 'Nair', 'Gupta', 'Meh
 
 export const SECTIONS = ['CSE-A', 'CSE-B', 'CSE-C', 'CSE-D'];
 
+/* Same eight as COURSE in backend/index.js — the only subjects in the course. */
 export const SUBJECTS = [
-  { code: 'CS201', name: 'Digital Logic & Computer Org.', short: 'DLCO', teacher: 'Dr. R. Menon', color: '#6D28D9' },
-  { code: 'CS202', name: 'Data Structures', short: 'DSA', teacher: 'Prof. S. Iyer', color: '#F59E0B' },
-  { code: 'CS203', name: 'Database Systems', short: 'DBMS', teacher: 'Dr. A. Kapoor', color: '#10B981' },
-  { code: 'CS204', name: 'Operating Systems', short: 'OS', teacher: 'Prof. N. Rao', color: '#EC4899' },
-  { code: 'CS205', name: 'Computer Networks', short: 'CN', teacher: 'Dr. P. Ghosh', color: '#3B82F6' },
-  { code: 'MA201', name: 'Discrete Mathematics', short: 'DM', teacher: 'Dr. K. Nair', color: '#64748B' },
+  { code: 'ML', name: 'Machine Learning', short: 'ML', teacher: 'Dr. R. Menon', color: '#6D28D9' },
+  { code: 'CN', name: 'Computer Networks', short: 'CN', teacher: 'Dr. P. Ghosh', color: '#3B82F6' },
+  { code: 'OOPJ', name: 'Object Oriented Programming using Java', short: 'OOPJ', teacher: 'Dr. K. Nair', color: '#F59E0B' },
+  { code: 'DSA', name: 'Data Structures and Algorithms', short: 'DSA', teacher: 'Prof. S. Iyer', color: '#10B981' },
+  { code: 'OS', name: 'Operating Systems', short: 'OS', teacher: 'Prof. N. Rao', color: '#EC4899' },
+  { code: 'DBMS', name: 'Database Management Systems', short: 'DBMS', teacher: 'Dr. A. Kapoor', color: '#14B8A6' },
+  { code: 'COA', name: 'Computer Organization and Architecture', short: 'COA', teacher: 'Dr. V. Das', color: '#64748B' },
+  { code: 'SE', name: 'Software Engineering', short: 'SE', teacher: 'Prof. L. Bose', color: '#EF4444' },
 ];
 
 const SECTION_SUBJECTS = {
-  'CSE-A': ['CS201', 'CS202', 'MA201', 'CS203', 'CS204'],
-  'CSE-B': ['CS201', 'CS202', 'MA201', 'CS203', 'CS204'],
-  'CSE-C': ['CS201', 'CS202', 'MA201', 'CS204', 'CS205'],
-  'CSE-D': ['CS201', 'CS202', 'MA201', 'CS203', 'CS205'],
+  'CSE-A': ['COA', 'DSA', 'OOPJ', 'DBMS', 'OS'],
+  'CSE-B': ['COA', 'DSA', 'OOPJ', 'SE', 'OS'],
+  'CSE-C': ['ML', 'DSA', 'OOPJ', 'OS', 'CN'],
+  'CSE-D': ['ML', 'DSA', 'SE', 'DBMS', 'CN'],
 };
 
 export const PERIODS = ['09:00', '10:00', '11:00', '12:00', '14:00', '15:00'];
@@ -116,7 +119,7 @@ export function buildMockDB(today = new Date()) {
     for (const s of students) {
       if (unmarkedSet.has(s.id)) continue;
       let status, checkIn = null, checkOut = null;
-      if (leaveSet.has(s.id)) status = rnd() < 0.6 ? 'E' : 'CL';
+      if (leaveSet.has(s.id)) status = 'LV';
       else if (!present.includes(s)) status = 'A';
       else if (lateSet.has(s.id)) status = 'L';
       else status = 'P';
@@ -186,10 +189,6 @@ export function buildMockDB(today = new Date()) {
     });
   });
 
-  // ── leave balances (EL / CL) ──
-  const leaves = {};
-  students.forEach((s, i) => { leaves[s.id] = { el: 10, cl: 6, elUsed: i % 4, clUsed: i % 3 }; });
-
   return {
     generatedFor: isoDate(today),
     classes: [...SECTIONS],
@@ -199,7 +198,6 @@ export function buildMockDB(today = new Date()) {
     subjectStats,
     timetable,
     leaveRequests,
-    leaves,
     warnings: {},
   };
 }

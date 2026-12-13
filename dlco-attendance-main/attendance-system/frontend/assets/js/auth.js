@@ -19,6 +19,18 @@ export function saveProfile(email, profile) {
   } catch {}
 }
 
+/* ── portals: one sign-in each for admins, teachers and students ── */
+const PORTALS = [['admin', 'Admin', 'shield'], ['teacher', 'Teacher', 'briefcase'], ['student', 'Student', 'graduation-cap']];
+const PORTAL_KEY = 'attendance_portal';
+const savedPortal = () => { try { return localStorage.getItem(PORTAL_KEY) || ''; } catch { return ''; } };
+function savePortal(p) { try { localStorage.setItem(PORTAL_KEY, p); } catch {} }
+/** A message when this account doesn't belong to the portal that was chosen, else null. */
+export function wrongPortal(user) {
+  const chosen = savedPortal();
+  return !chosen || chosen === user.role ? null
+    : `This is ${user.role === 'admin' ? 'an admin' : `a ${user.role}`} account. Choose the ${user.role[0].toUpperCase() + user.role.slice(1)} portal to sign in.`;
+}
+
 /* ── flags (inline SVG: emoji flags don't render on Windows) ── */
 const FLAGS = {
   IN: '<svg viewBox="0 0 30 20"><rect width="30" height="20" fill="#fff"/><rect width="30" height="6.67" fill="#FF9933"/><rect y="13.33" width="30" height="6.67" fill="#138808"/><circle cx="15" cy="10" r="2.6" fill="none" stroke="#000080" stroke-width=".8"/></svg>',
@@ -112,6 +124,7 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
   const state = {
     mode: initialMode,
     values: { firstName: '', lastName: '', email: '', phone: '', country: 'IN', role: '', password: '', confirm: '' },
+    portal: savedPortal(),
     errors: {}, touched: {}, showPw: false, busy: false, banner: notice || null,
   };
 
@@ -185,6 +198,10 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
     if (state.mode === 'signin') {
       return html`<form class="auth-form" novalidate>
         ${banner}
+        <div class="a-field">
+          <div class="a-portals" role="radiogroup" aria-label="Portal">${PORTALS.map(([v, l, icon]) => html`<button type="button" role="radio" aria-checked="${state.portal === v}" class="${state.portal === v ? 'active' : ''}" data-portal="${v}">${Icon(icon)}<span>${l}</span></button>`)}</div>
+          ${state.errors.portal ? html`<span class="a-error">${state.errors.portal}</span>` : ''}
+        </div>
         ${field('email', { placeholder: 'Enter your email', type: 'email', icon: 'mail', autocomplete: 'email' })}
         ${passwordField('current-password')}
         <div class="a-row-end"><button type="button" class="a-link" data-forgot>Forgot password?</button></div>
@@ -293,6 +310,7 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
 
   async function submit() {
     const errs = validate(state.mode, state.values);
+    if (state.mode === 'signin' && !state.portal) errs.portal = 'Choose your portal';
     Object.keys(state.values).forEach((k) => { state.touched[k] = true; });
     state.errors = errs; state.banner = null;
     if (Object.keys(errs).length) {
@@ -321,13 +339,14 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
         return;
       }
       if (state.mode === 'signup') {
-        // The server knows two roles; Admin accounts get teacher permissions.
-        const role = v.role === 'student' ? 'student' : 'teacher';
-        const data = await api('POST', '/auth/signup', { email, password: v.password, role });
-        saveProfile(email, {
-          firstName: v.firstName.trim(), lastName: v.lastName.trim(), title: v.role,
-          phone: v.phone ? `${COUNTRIES.find((x) => x.code === v.country).dial} ${v.phone.trim()}` : '',
+        const role = v.role;
+        const phone = v.phone ? `${COUNTRIES.find((x) => x.code === v.country).dial} ${v.phone.trim()}` : '';
+        const data = await api('POST', '/auth/signup', {
+          email, password: v.password, role,
+          first_name: v.firstName.trim(), last_name: v.lastName.trim(), phone,
         });
+        saveProfile(email, { firstName: v.firstName.trim(), lastName: v.lastName.trim(), phone });
+        state.portal = role; savePortal(role);
         // Signing up never logs you in: verify the email, then sign in with your credentials.
         state.busy = false; state.mode = 'signin'; state.values.password = '';
         state.banner = { type: 'ok', text: data.message || 'Account created. Confirm your email, then sign in.', resend: true };
@@ -336,6 +355,8 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
         return;
       } else {
         const data = await api('POST', '/auth/login', { email, password: v.password });
+        const wrong = wrongPortal(data.user);
+        if (wrong) throw new Error(wrong);
         saveAuth({ token: data.access_token, user: data.user });
       }
       onAuthed?.();
@@ -372,12 +393,19 @@ export function renderAuth(root, { onAuthed, onResetDone, mode: initialMode = 's
     const t = e.target;
     const modeBtn = t.closest('[data-mode-btn]');
     if (modeBtn) return setMode(modeBtn.dataset.modeBtn);
+    const portal = t.closest('[data-portal]');
+    if (portal) {
+      state.portal = portal.dataset.portal; savePortal(state.portal);
+      delete state.errors.portal; state.banner = null;
+      return paint();
+    }
     if (t.closest('[data-eye]')) { state.showPw = !state.showPw; paint(); $('[name="password"]', body)?.focus(); return; }
     if (t.closest('[data-resend]')) return resendConfirmation();
     if (t.closest('[data-forgot]')) return setMode('forgot');
     if (t.closest('[data-back]')) return setMode('signin');
     if (t.closest('[data-google]')) {
       // The server forwards to Google; Google returns here with a session in the URL (handled in app.js).
+      if (!state.portal) { state.errors.portal = 'Choose your portal'; return paint(); }
       const g = t.closest('[data-google]');
       g.disabled = true;
       g.querySelector('span').textContent = 'Opening Google…';

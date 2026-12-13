@@ -8,30 +8,37 @@ A web app for teachers to take class attendance and for students to track their 
 
 ## Features
 
-**For teachers**
-- **Overview dashboard** — today's attendance, weekly chart, monthly calendar and quick stats
-- **Attendance** — mark Present / Absent / Late / Leave for a whole class in a few taps
-- **Students & Classes** — add, search and manage the roster
-- **Leave Requests** — set and track earned / casual leave balances
-- **Reports** — attendance percentage per student, low-attendance alerts, PDF export
+Each role has its own portal, chosen on the sign-in screen.
+
+**Admin portal** — everything except marking attendance
+- **Overview** — today's attendance, weekly chart, monthly calendar and quick stats
+- **Students & Classes** — add, search and manage the roster, sections and timetables
+- **Staff** — receive the subject requests teachers send to your email, add a teacher by email (they join when they sign up with it), and assign the class and periods
+- **Leave Requests** — approve or reject students' requests
+- **Reports** — attendance percentage per student, low-attendance warnings, CSV / PDF export
+- **Private workspace** — an admin sees only their own classes, teachers and students, never another admin's
+
+**Teacher portal**
+- **My Subjects** — opens at every sign-in: pick from the eight course subjects (ML, CN, OOPJ, DSA, OS, DBMS, COA, SE), enter your admin's email to send them the request, and see the timetable your admin assigned
+- **Attendance** — pick one of the sections and subjects your admin assigned you, mark Present / Absent / Late, fix a past day, browse the history
 
 **For students**
 - **My Attendance** — subject-wise percentages plus a *bunk calculator* (how many classes you can still miss and stay above 75%)
-- **Timetable** — the one the teacher publishes for their section
-- **Apply Leave** — requests go to the teacher's Leave Requests page; the approve / reject decision comes back to the student
+- **Timetable** — the one the admin sets for their section
+- **Apply Leave** — requests go to the admin's Leave Requests page; the approve / reject decision comes back to the student
 - **Warnings** — low-attendance warnings sent from Reports appear on the student's dashboard and in notifications
 
 **Accounts & security**
 - Sign up with email — a **confirmation email must be clicked before the first sign-in**
 - **Continue with Google** — only for people who already created an account (Google always shows the account chooser)
 - **Forgot password** — reset link by email, then choose a new password on the site
-- Role-based access (teacher / student) checked on the server for every request
+- Role-based access (admin / teacher / student) checked on the server for every request
 - Privacy Policy and Terms pages
 
 **Interface**
 - Light and dark theme (remembers your choice, follows your system by default)
 - Works on phones, tablets and desktops
-- Demo mode with generated data: add `?demo=teacher` or `?demo=student` to the URL
+- Demo mode with generated data: add `?demo=admin`, `?demo=teacher` or `?demo=student` to the URL
 
 ## Tech stack
 
@@ -75,18 +82,30 @@ cp .env.example .env        # Windows: copy .env.example .env
 
 Open `.env` and fill in your Supabase URL and keys (Supabase → **Project Settings → API Keys**).
 
-Then open Supabase → **SQL Editor** and run `attendance-system/backend/schema-portal-link.sql` once. It creates the shared tables (subjects, timetable, leave requests, warnings) that link the teacher and student portals. Then start the server:
+Then open Supabase → **SQL Editor** and run `attendance-system/backend/schema.sql` once. It creates the whole database: roles and profiles (admin / teacher / student), teachers, classes, subjects, which teachers work in which class (`class_teachers`), who teaches which subject in which class (`teaching_assignments`), teachers' subject requests, students (each in one class), timetable, attendance, leave requests and warnings. **If you still have the original single-teacher tables, the first run deletes them and their data.** On the later role-based version it upgrades in place and keeps your data, except earned/casual leave balances, which are removed. Run it again whenever you deploy a version that changes it. Choose **Admin** when signing up to get an admin workspace; emails in `ADMIN_EMAILS` (`.env` or Vercel's environment variables) always get the admin role. Then start the server:
 
 ```bash
 npm start
 ```
 
-Open **http://localhost:3000**. To look around without an account, open http://localhost:3000/?demo=teacher.
+Open **http://localhost:3001**. To look around without an account, open http://localhost:3001/?demo=teacher.
+
+### Test and try it locally (no Supabase needed)
+
+```bash
+cd dlco-attendance-main/attendance-system/backend
+npm install
+npm test            # end-to-end tests: real Postgres + schema.sql + the API, all roles
+npm run dev:local   # the full app at http://localhost:3001 with demo accounts
+```
+
+Both use a throwaway local Postgres and a stand-in for Supabase (`backend/test/`), so they never touch your real project. `dev:local` prints demo logins (password `password123`): `admin@test.dev`, `admin2@test.dev`, `teacher.a@test.dev`, `teacher.b@test.dev`, `teacher.c@test.dev`, `student1@test.dev`, `student2@test.dev`.
+
 
 ### Supabase setup for sign-in
 - **Authentication → Sign In / Providers → Email:** turn on **Confirm email**
 - **Authentication → Emails → SMTP Settings:** add an SMTP sender so confirmation emails can be delivered
-- **Authentication → URL Configuration:** set the Site URL and add your site (and `http://localhost:3000/**`) to Redirect URLs
+- **Authentication → URL Configuration:** set the Site URL and add your site (and `http://localhost:3001/**`) to Redirect URLs
 - *(Optional)* **Sign In / Providers → Google:** add a Google OAuth Client ID and secret
 
 ## Deploying

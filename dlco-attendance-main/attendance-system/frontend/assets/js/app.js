@@ -2,24 +2,26 @@
    Bootstrap — same flow as the original init():
    no token → auth screen; token → /auth/me →
    app; expired session → back to auth; backend
-   unreachable → local/mock data.
+   unreachable → staff's local data, else a
+   "can't reach the server" screen.
    ───────────────────────────────────────────── */
-import { api, getAuth, saveAuth, clearAuth, isAuthError } from './core/api.js';
-import { renderAuth, getProfile } from './auth.js';
+import { api, getAuth, saveAuth, clearAuth, isAuthError, isNetworkError } from './core/api.js';
+import { html, mount } from './core/html.js';
+import { renderAuth, getProfile, wrongPortal } from './auth.js';
 import { startShell, homeFor } from './shell.js';
 import { initData } from './data/services.js';
-import { toast } from './components.js';
+import { toast, Button, EmptyState } from './components.js';
 
 const app = document.getElementById('app');
 let stopShell = null;
 
-/* ?demo=teacher | ?demo=student → explore the UI on generated data without a backend.
+/* ?demo=admin | ?demo=teacher | ?demo=student → explore the UI on generated data without a backend.
    Frontend-only: the server still rejects this session, and nothing real is shown. */
 function consumeDemoParam() {
   const url = new URL(location.href);
   const demo = url.searchParams.get('demo');
   if (!demo) return;
-  const role = demo === 'student' ? 'student' : 'teacher';
+  const role = ['admin', 'student'].includes(demo) ? demo : 'teacher';
   saveAuth({ token: 'demo', demo: true, user: { id: 'demo', email: `demo.${role}@college.edu`, role } });
   url.searchParams.delete('demo');
   history.replaceState(null, '', url.pathname + url.search + `#/${homeFor(role)}`);
@@ -55,6 +57,18 @@ async function logout() {
   toast('Logged out');
 }
 
+/** The server can't be reached: say so rather than show data that isn't this person's. */
+function showUnreachable() {
+  document.title = 'Can’t connect · Attendance Register';
+  const el = fresh();
+  mount(el, html`<div class="page"><div class="card">
+    ${EmptyState('Can’t reach the server', 'Your attendance can’t be loaded right now. Check your connection and try again.', 'wifi-off')}
+    <div class="row" style="justify-content:center;gap:8px;padding-bottom:20px">${Button('Try again', { variant: 'primary', icon: 'rotate-ccw', action: 'retry' })}${Button('Sign out', { variant: 'ghost', action: 'sign-out' })}</div>
+  </div></div>`);
+  el.querySelector('[data-action="retry"]').addEventListener('click', () => location.reload());
+  el.querySelector('[data-action="sign-out"]').addEventListener('click', logout);
+}
+
 async function boot() {
   const auth = getAuth();
   if (!auth?.token) return showAuth();
@@ -79,6 +93,7 @@ async function boot() {
     await initData({ forceMock: !!auth.demo });
   } catch (e) {
     if (isAuthError(e)) { clearAuth(); return showAuth({ type: 'err', text: 'Please sign in again.' }); }
+    if (isNetworkError(e)) return showUnreachable();
     console.error(e);
   }
 
@@ -153,6 +168,8 @@ async function finishGoogleSignIn(token) {
   clearAuth();
   try {
     const { user } = await api('POST', '/auth/google/complete', { access_token: token });
+    const wrong = wrongPortal(user);
+    if (wrong) return showSignIn({ type: 'err', text: wrong });
     saveAuth({ token, user });
     location.hash = `#/${homeFor(user.role)}`;
     boot();
