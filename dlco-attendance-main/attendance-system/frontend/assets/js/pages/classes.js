@@ -5,7 +5,6 @@ import { Card, Button, Icon, Skeleton, EmptyState, openModal, confirmDialog, toa
 import { TimetableGrid } from './timetable.js';
 
 const TONES = ['lavender', 'peach', 'mint', 'pink'];
-const PALETTE = ['#6D28D9', '#F59E0B', '#10B981', '#EC4899', '#3B82F6', '#64748B', '#EF4444', '#14B8A6'];
 
 export default async function classesPage(root, ctx) {
   let classes = [], students = [], subjects = [], today = [];
@@ -27,8 +26,7 @@ export default async function classesPage(root, ctx) {
       })}
       ${Card({
         title: 'Subjects',
-        sub: svc.isMock() ? 'Demo subjects' : 'Stored on this device until a subjects API exists.',
-        actions: Button('Add subject', { variant: 'soft', icon: 'book-plus', action: 'add-subject' }),
+        sub: svc.isMock() ? 'Demo subjects' : 'The CSE core subjects in this course. Choose who teaches what on the Staff page.',
         body: html`<div id="subjects">${Skeleton.block(120)}</div>`,
       })}
       ${Card({
@@ -47,7 +45,7 @@ export default async function classesPage(root, ctx) {
   }
 
   function paintSections() {
-    const todayMap = Object.fromEntries(today.map((r) => [r.sid, r.status]));
+    const todayMap = Object.fromEntries(svc.dailyRecords(today).map((r) => [r.sid, r.status]));
     mount($('#sections', root), classes.length ? html`<div class="grid-auto">${classes.map((c, i) => {
       const ids = students.filter((s) => s.cls === c);
       const p = ids.filter((s) => ['P', 'L'].includes(todayMap[s.id])).length;
@@ -62,7 +60,6 @@ export default async function classesPage(root, ctx) {
           <div class="row" style="justify-content:space-between;font-size:12.5px"><span class="tile-meta">Present today</span><b>${pct === null ? '—' : `${pct}%`}</b></div>
           <div class="bar" style="margin-top:6px;background:var(--on-pastel)"><span style="width:${pct || 0}%"></span></div>
         </div>
-        <a class="link-muted" href="#/attendance?section=${encodeURIComponent(c)}">Mark attendance ${Icon('arrow-right')}</a>
       </article>`;
     })}</div>` : EmptyState('No classes yet', 'Add your first section above.', 'school'));
   }
@@ -72,14 +69,15 @@ export default async function classesPage(root, ctx) {
       <article class="tile card" style="box-shadow:none;background:var(--surface-2)">
         <div class="tile-top">
           <span class="tile-icon" style="background:${s.color}1F;color:${s.color}">${Icon('book-open')}</span>
-          <div class="row" style="gap:2px">
-            <button class="row-action" data-edit-subject="${s.code}" aria-label="Edit ${s.name}">${Icon('pencil')}</button>
-            <button class="row-action" data-del-subject="${s.code}" aria-label="Delete ${s.name}">${Icon('trash-2')}</button>
-          </div>
+          ${s.course === false ? html`<button class="row-action" data-del-subject="${s.code}" aria-label="Delete ${s.name}" title="Not part of the course">${Icon('trash-2')}</button>` : ''}
         </div>
-        <div><div class="tile-name">${s.name}</div><div class="tile-meta">${s.code}${s.short ? ` · ${s.short}` : ''}</div></div>
-        <div class="tile-meta row" style="gap:6px">${Icon('user-round')} ${s.teacher || 'No teacher assigned'}</div>
-      </article>`)}</div>` : EmptyState('No subjects yet', 'Add a subject to start building timetables.', 'book-open'));
+        <div><div class="tile-name">${s.name}</div><div class="tile-meta">${s.code}${s.short && s.short !== s.code ? ` · ${s.short}` : ''}</div></div>
+        ${s.assignments
+          ? (s.assignments.length
+            ? html`<div class="tile-meta" style="display:grid;gap:4px">${s.assignments.map((a) => html`<span class="row" style="gap:6px">${Icon('user-round')} ${a.cls}: ${a.teacher || 'Unknown'}</span>`)}</div>`
+            : html`<div class="tile-meta row" style="gap:6px">${Icon('user-round')} Not taught in any class yet</div>`)
+          : html`<div class="tile-meta row" style="gap:6px">${Icon('user-round')} ${s.teacher || 'No teacher assigned'}</div>`}
+      </article>`)}</div>` : EmptyState('No subjects', '', 'book-open'));
   }
 
   function paintTT() {
@@ -89,54 +87,25 @@ export default async function classesPage(root, ctx) {
     svc.getTimetable(ttClass).then((tt) => { if (!ctx.isStale()) mount($('#tt', root), TimetableGrid(tt, subjects, { editable: true })); });
   }
 
-  function subjectModal(existing) {
-    let color = existing?.color || PALETTE[subjects.length % PALETTE.length];
-    const m = openModal({
-      title: existing ? 'Edit subject' : 'Add a subject',
-      body: html`<form class="form-grid" novalidate id="subj-form">
-        <div class="field"><label for="s-code">Code</label><input id="s-code" class="input" name="code" value="${existing?.code || ''}" placeholder="CS206" ${existing ? raw('readonly') : ''}><span class="field-error" data-err="code"></span></div>
-        <div class="field"><label for="s-short">Short name</label><input id="s-short" class="input" name="short" value="${existing?.short || ''}" placeholder="ML"></div>
-        <div class="field full"><label for="s-name">Subject name</label><input id="s-name" class="input" name="name" value="${existing?.name || ''}" placeholder="Machine Learning"><span class="field-error" data-err="name"></span></div>
-        <div class="field full"><label for="s-teacher">Teacher</label><input id="s-teacher" class="input" name="teacher" value="${existing?.teacher || ''}" placeholder="Dr. A. Kumar"></div>
-        <div class="field full"><label>Colour</label><div class="row" style="gap:8px" data-colors>${PALETTE.map((c) => html`<button type="button" data-color="${c}" aria-label="Colour ${c}" style="width:28px;height:28px;border-radius:50%;background:${c};box-shadow:${c === color ? '0 0 0 3px #fff, 0 0 0 5px ' + c : 'none'}"></button>`)}</div></div>
-        <button type="submit" hidden></button>
-      </form>`,
-      footer: html`${Button('Cancel', { variant: 'ghost', attrs: 'data-close' })}${Button(existing ? 'Save' : 'Add subject', { variant: 'primary', attrs: 'data-submit' })}`,
-    });
-    const form = $('#subj-form', m.el);
-    form.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-color]');
-      if (!b) return;
-      color = b.dataset.color;
-      form.querySelectorAll('[data-color]').forEach((x) => { x.style.boxShadow = x === b ? `0 0 0 3px #fff, 0 0 0 5px ${color}` : 'none'; });
-    });
-    const submit = async () => {
-      const d = Object.fromEntries(new FormData(form));
-      const code = d.code.trim().toUpperCase();
-      const errs = { code: !code ? 'Code is required' : !existing && subjects.some((s) => s.code === code) ? 'That code already exists' : '', name: d.name.trim() ? '' : 'Name is required' };
-      Object.entries(errs).forEach(([k, v]) => { $(`[data-err="${k}"]`, form).textContent = v; form.elements[k].classList.toggle('invalid', !!v); });
-      if (errs.code || errs.name) return;
-      await svc.saveSubject({ code, short: d.short.trim(), name: d.name.trim(), teacher: d.teacher.trim(), color });
-      m.close(); toast(existing ? 'Subject updated' : 'Subject added'); load();
-    };
-    form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
-    $('[data-submit]', m.el).addEventListener('click', submit);
-  }
-
   function slotModal(day, pi) {
     svc.getTimetable(ttClass).then((tt) => {
       const slot = tt[day][pi];
+      // Only subjects that already have a teacher in this class can be scheduled.
+      const options = svc.linkedToServer() ? subjects.filter((s) => s.assignments.some((a) => a.cls === ttClass)) : subjects;
       const m = openModal({
         title: `${ttClass} · ${day} ${svc.PERIODS[pi]}`,
         body: html`<form class="form-grid" id="slot-form">
-          <div class="field full"><label for="sl-sub">Subject</label><select id="sl-sub" class="select" name="code"><option value="">Free period</option>${subjects.map((s) => html`<option value="${s.code}" ${slot?.code === s.code ? raw('selected') : ''}>${s.short || s.code} · ${s.name}</option>`)}</select></div>
+          <div class="field full"><label for="sl-sub">Subject</label><select id="sl-sub" class="select" name="code"><option value="">Free period</option>${options.map((s) => html`<option value="${s.code}" ${slot?.code === s.code ? raw('selected') : ''}>${s.short || s.code} · ${s.name}</option>`)}</select>${svc.linkedToServer() ? html`<span class="c-muted" style="font-size:12.5px">Missing a subject? Give it a teacher in ${ttClass} on the Staff page.</span>` : ''}</div>
           <div class="field full"><label for="sl-room">Room</label><input id="sl-room" class="input" name="room" value="${slot?.room || ''}" placeholder="LH-101"></div>
           <button type="submit" hidden></button>
         </form>`,
         footer: html`${slot ? Button('Clear', { variant: 'danger', attrs: 'data-clear' }) : ''}<span class="spacer"></span>${Button('Cancel', { variant: 'ghost', attrs: 'data-close' })}${Button('Save', { variant: 'primary', attrs: 'data-submit' })}`,
       });
       const form = $('#slot-form', m.el);
-      const done = async (val) => { await svc.setTimetableSlot(ttClass, day, pi, val); m.close(); paintTT(); toast('Timetable updated'); };
+      const done = async (val) => {
+        try { await svc.setTimetableSlot(ttClass, day, pi, val); } catch (err) { return toast(err.message, { error: true }); }
+        m.close(); paintTT(); load(); toast('Timetable updated');
+      };
       const submit = () => { const d = Object.fromEntries(new FormData(form)); done(d.code ? { code: d.code, room: d.room.trim() } : null); };
       form.addEventListener('submit', (e) => { e.preventDefault(); submit(); });
       $('[data-submit]', m.el).addEventListener('click', submit);
@@ -158,12 +127,11 @@ export default async function classesPage(root, ctx) {
       if (!ok) return;
       try { await svc.deleteClass(c); toast('Class removed'); load(); } catch (err) { toast(err.message, { error: true }); }
     }),
-    on(root, 'click', '[data-action="add-subject"]', () => subjectModal()),
-    on(root, 'click', '[data-edit-subject]', (_, el) => subjectModal(subjects.find((s) => s.code === el.dataset.editSubject))),
     on(root, 'click', '[data-del-subject]', async (_, el) => {
       const s = subjects.find((x) => x.code === el.dataset.delSubject);
-      const ok = await confirmDialog({ title: `Delete ${s.name}?`, message: 'Timetable periods using it will show as unknown.', confirmLabel: 'Delete', danger: true });
-      if (ok) { await svc.deleteSubject(s.code); toast('Subject deleted'); load(); }
+      const ok = await confirmDialog({ title: `Delete ${s.name}?`, message: 'Its timetable periods are removed too.', confirmLabel: 'Delete', danger: true });
+      if (!ok) return;
+      try { toast(await svc.deleteSubject(s.code)); load(); } catch (err) { toast(err.message, { error: true }); }
     }),
     on(root, 'change', '[data-tt-class]', (_, el) => { ttClass = el.value; paintTT(); }),
     on(root, 'click', '[data-slot]', (_, el) => { const [d, p] = el.dataset.slot.split('|'); slotModal(d, Number(p)); }),

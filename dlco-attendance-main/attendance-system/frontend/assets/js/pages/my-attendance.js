@@ -4,7 +4,7 @@ import { ring } from '../core/charts.js';
 import * as svc from '../data/services.js';
 import { Card, StatCard, StatusPill, Icon, Skeleton, EmptyState } from '../components.js';
 
-const ATTENDED = new Set(['P', 'L', 'E', 'CL']); // same rule as /api/report: leave isn't an absence
+const ATTENDED = new Set(['P', 'L', 'LV']); // same rule as /api/report: leave isn't an absence
 
 /** Bunk maths. a = attended, t = held, p = target (0–1). */
 export function bunk(a, t, p) {
@@ -32,7 +32,7 @@ export default async function myAttendance(root, ctx) {
     ${Skeleton.block(220)}`);
 
   if (!me) {
-    mount(root, html`<div class="page-head"><div><h1 class="page-title">My attendance</h1></div></div>${Card({ body: EmptyState('Your account isn’t linked to a student record yet', `You’re signed in as ${ctx.user.email}. Ask your teacher to add you (or fix your email) on their Students page using exactly this address — your attendance, timetable and leave will appear here automatically.`, 'link-2-off') })}`);
+    mount(root, html`<div class="page-head"><div><h1 class="page-title">My attendance</h1></div></div>${Card({ body: EmptyState('Your account isn’t linked to a student record yet', `You’re signed in as ${ctx.user.email}. Ask your admin to add you (or fix your email) on their Students page using exactly this address — your attendance, timetable and leave will appear here automatically.`, 'link-2-off') })}`);
     return;
   }
 
@@ -52,9 +52,9 @@ export default async function myAttendance(root, ctx) {
       <p class="page-sub">${overall === null ? 'No classes recorded yet.' : overall >= 75 ? 'You’re on track. Keep the streak going.' : 'You’re below 75% — the calculator below shows how to get back.'}</p>
     </div></div>
     <div class="stats">
-      ${StatCard({ label: 'Overall attendance', value: overall === null ? '—' : `${pct1(overall)}%`, suffix: total ? `${attended} / ${total} days` : '', note: overall === null ? '' : overall >= 75 ? 'Above the 75% line' : 'Below the 75% line', noteIcon: overall >= 75 ? 'circle-check' : 'triangle-alert', noteUp: overall >= 75, tone: 'lavender', wide: true })}
+      ${StatCard({ label: 'Overall attendance', value: overall === null ? '—' : `${pct1(overall)}%`, suffix: total ? `${attended} / ${total} classes` : '', note: overall === null ? '' : overall >= 75 ? 'Above the 75% line' : 'Below the 75% line', noteIcon: overall >= 75 ? 'circle-check' : 'triangle-alert', noteUp: overall >= 75, tone: 'lavender', wide: true })}
       ${StatCard({ label: 'Late', value: String(count('L')).padStart(2, '0'), icon: 'clock', note: 'Counted as present', tone: 'peach' })}
-      ${StatCard({ label: 'On leave', value: String(count('E') + count('CL')).padStart(2, '0'), icon: 'calendar', note: `${count('E')} EL · ${count('CL')} CL`, tone: 'mint' })}
+      ${StatCard({ label: 'On leave', value: String(count('LV')).padStart(2, '0'), icon: 'calendar', note: 'Not counted as absent', tone: 'mint' })}
       ${StatCard({ label: 'Absent', value: String(count('A')).padStart(2, '0'), icon: 'user-x', note: count('A') ? 'Each one costs about ' + (total ? pct1(100 / total) : 0) + ' pp' : 'Perfect so far', tone: 'pink' })}
     </div>
     <div class="grid-2" style="margin-bottom:20px">
@@ -77,10 +77,10 @@ export default async function myAttendance(root, ctx) {
     }));
     ring($('#ring', root), { labels: subjStats.map((s) => `${s.subject?.short || s.code} · ${Math.round((s.attended / s.held) * 100)}%`), values: subjStats.map((s) => s.attended), colors: subjStats.map((s) => s.subject?.color || '#999') });
   } else {
-    const parts = [['Present', count('P'), '#22C55E'], ['Late', count('L'), '#F59E0B'], ['Leave', count('E') + count('CL'), '#8B5CF6'], ['Absent', count('A'), '#F43F5E']].filter((p) => p[1]);
+    const parts = [['Present', count('P'), '#22C55E'], ['Late', count('L'), '#F59E0B'], ['Leave', count('LV'), '#8B5CF6'], ['Absent', count('A'), '#F43F5E']].filter((p) => p[1]);
     mount($('#ring-card', root), Card({
       title: 'Breakdown',
-      sub: 'Subject-wise tracking will appear once the server records attendance per subject.',
+      sub: 'All your classes so far',
       body: total ? html`<div class="ring-wrap">
         <div class="ring-box"><canvas id="ring" role="img" aria-label="Attendance breakdown"></canvas>
           <div class="ring-center"><div><div class="v">${pct1(overall)}%</div><div class="l">overall</div></div></div></div>
@@ -96,7 +96,7 @@ export default async function myAttendance(root, ctx) {
     const rows = subjStats?.length
       ? subjStats.map((s) => ({ name: s.subject?.short || s.code, full: s.subject?.name || s.code, ...bunk(s.attended, s.held, p), a: s.attended, t: s.held }))
       : null;
-    const base = rows ? rows.reduce((acc, r) => ({ a: acc.a + r.a, t: acc.t + r.t }), { a: 0, t: 0 }) : { a: attended, t: total };
+    const base = rows && svc.isMock() ? rows.reduce((acc, r) => ({ a: acc.a + r.a, t: acc.t + r.t }), { a: 0, t: 0 }) : { a: attended, t: total };
     const o = bunk(base.a, base.t, p);
     mount($('#bunk-card', root), html`<section class="card purple" style="height:100%">
       <div class="follow-title">Bunk calculator ${Icon('calculator')}</div>
@@ -119,7 +119,7 @@ export default async function myAttendance(root, ctx) {
   paintBunk();
 
   /* ── heatmap ── */
-  const map = Object.fromEntries(recs.map((r) => [r.date, r.status]));
+  const map = Object.fromEntries(svc.dailyRecords(recs).map((r) => [r.date, r.status]));
   const end = new Date();
   // Size the heatmap to the history we actually have (6–18 weeks).
   const oldest = recs.length ? parseISO(recs[recs.length - 1].date) : end;
@@ -130,7 +130,7 @@ export default async function myAttendance(root, ctx) {
   for (let d = new Date(firstMonday); d <= end; d = addDays(d, 1)) {
     const iso = isoDate(d);
     const st = map[iso];
-    cells.push(html`<span class="heat-cell ${st ? `h-${st}` : ''}" title="${fmtShort(d)} · ${st ? { P: 'Present', L: 'Late', A: 'Absent', E: 'Earned leave', CL: 'Casual leave' }[st] : 'No class recorded'}"></span>`);
+    cells.push(html`<span class="heat-cell ${st ? `h-${st}` : ''}" title="${fmtShort(d)} · ${st ? { P: 'Present', L: 'Late', A: 'Absent', LV: 'On leave' }[st] : 'No class recorded'}"></span>`);
   }
   const recent = recs.slice(0, 6);
   mount($('#heat-card', root), Card({
@@ -139,7 +139,7 @@ export default async function myAttendance(root, ctx) {
     body: html`
       <div class="heat" role="img" aria-label="Daily attendance heatmap">${cells}</div>
       <div class="legend"><span><i style="background:#4ADE80"></i>Present</span><span><i style="background:#FBBF24"></i>Late</span><span><i style="background:#A78BFA"></i>Leave</span><span><i style="background:#FB7185"></i>Absent</span><span><i style="background:var(--surface-3)"></i>No class</span></div>
-      ${recent.length ? html`<p class="section-label" style="margin-top:20px">Recent days</p><div class="row" style="gap:8px">${recent.map((r) => html`<span class="row" style="gap:6px;font-size:12.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:4px 6px 4px 12px">${fmtShort(parseISO(r.date))} ${StatusPill(r.status)}</span>`)}</div>` : ''}`,
+      ${recent.length ? html`<p class="section-label" style="margin-top:20px">Recent classes</p><div class="row" style="gap:8px">${recent.map((r) => html`<span class="row" style="gap:6px;font-size:12.5px;background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:4px 6px 4px 12px">${fmtShort(parseISO(r.date))}${r.code ? ` · ${r.code}` : ''} ${StatusPill(r.status)}</span>`)}</div>` : ''}`,
   }));
 
   const offs = [on(root, 'change', '[data-target]', (_, el) => { state.target = Number(el.value); paintBunk(); })];

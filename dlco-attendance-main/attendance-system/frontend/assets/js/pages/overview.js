@@ -1,4 +1,4 @@
-/* Teacher / admin dashboard — "Good students. Great attendance." */
+/* Admin dashboard — "Good students. Great attendance." */
 import { html, mount, $, on, isoDate, addDays, fmtLong, fmtShort, fmtDow, pad2, pct1, debounce, downloadFile, toCSV } from '../core/html.js';
 import { weekBars } from '../core/charts.js';
 import * as svc from '../data/services.js';
@@ -28,7 +28,6 @@ export default async function overview(root, ctx) {
       </div>
       <div class="page-actions">
         ${Button('Export report', { icon: 'download', action: 'export' })}
-        ${Button('Add attendance', { variant: 'primary', icon: 'plus', action: 'add' })}
       </div>
     </div>
     <div id="stats">${Skeleton.stats()}</div>
@@ -50,7 +49,7 @@ export default async function overview(root, ctx) {
 
   /* ── aggregate ── */
   const byDate = {};
-  att.forEach((a) => { (byDate[a.date] ||= {})[a.sid] = a; });
+  svc.dailyRecords(att).forEach((a) => { (byDate[a.date] ||= {})[a.sid] = a; });
   const tally = (date) => {
     const recs = Object.values(byDate[date] || {});
     const c = { P: 0, L: 0, leave: 0, A: 0, marked: recs.length };
@@ -111,7 +110,6 @@ export default async function overview(root, ctx) {
       <p class="follow-text">${unmarked || corrections
         ? `${unmarked} student${unmarked === 1 ? '' : 's'} haven’t been marked${corrections ? `, and ${corrections} record${corrections === 1 ? '' : 's'} need${corrections === 1 ? 's' : ''} a quick correction` : ''}.`
         : 'Everything’s marked for today. Nice work.'}</p>
-      <a class="btn btn-white" href="#/attendance?filter=unmarked"><span>Review attendance</span>${Icon('arrow-right')}</a>
     </section>
     <section class="card mint">
       <div class="mint-row">
@@ -168,7 +166,7 @@ export default async function overview(root, ctx) {
       // The dashboard only loads 7 days; fetch the rest of the month on first open.
       const first = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
       svc.getAttendance({ from: first, to: todayISO }).then((recs) => {
-        recs.forEach((a) => { (byDate[a.date] ||= {})[a.sid] = a; });
+        svc.dailyRecords(recs).forEach((a) => { (byDate[a.date] ||= {})[a.sid] = a; });
         monthLoaded = true;
         if (!ctx.isStale() && state.view === 'calendar') mount(view, calendar());
       }).catch((e) => toast(e.message, { error: true }));
@@ -220,7 +218,7 @@ export default async function overview(root, ctx) {
     if (!s) return;
     const strip = days.map((d) => ({ d, r: byDate[isoDate(d)]?.[s.id] }));
     const marked = strip.filter((x) => x.r);
-    const pres = marked.filter((x) => ['P', 'L', 'E', 'CL'].includes(x.r.status)).length;
+    const pres = marked.filter((x) => ['P', 'L', 'LV'].includes(x.r.status)).length;
     const r = todayMap[s.id];
     openModal({
       title: s.name,
@@ -239,7 +237,7 @@ export default async function overview(root, ctx) {
         <div class="grid-auto" style="grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px">
           ${strip.map((x) => html`<div class="card" style="padding:10px;text-align:center;border-radius:14px"><div class="c-muted" style="font-size:12px;margin-bottom:6px">${fmtDow(x.d)} ${x.d.getDate()}</div>${StatusPill(x.r?.status || 'none')}</div>`)}
         </div>`,
-      footer: html`<a class="btn btn-outline" href="#/reports?student=${encodeURIComponent(s.id)}" data-close>${Icon('chart-column')}<span>Full report</span></a><a class="btn btn-primary" href="#/attendance?section=${encodeURIComponent(s.cls)}" data-close>${Icon('clipboard-check')}<span>Mark attendance</span></a>`,
+      footer: html`<a class="btn btn-outline" href="#/reports?student=${encodeURIComponent(s.id)}" data-close>${Icon('chart-column')}<span>Full report</span></a>`,
     });
   }
 
@@ -261,7 +259,6 @@ export default async function overview(root, ctx) {
     on(root, 'click', '[data-page]', (_, el) => { state.page = Number(el.dataset.page); renderView(); }),
     on(root, 'click', '[data-open]', (_, el) => openStudent(el.dataset.open)),
     on(root, 'click', '[data-action="export"]', exportCSV),
-    on(root, 'click', '[data-action="add"]', () => { location.hash = '#/attendance'; }),
     on(root, 'change', '[data-filter]', (_, el) => { state[el.dataset.filter] = el.value; state.page = 1; renderView(); }),
     on(root, 'input', '[data-q]', debounce((_, el) => { state.q = el.value; state.page = 1; renderView(); }, 150)),
   ];
@@ -276,5 +273,5 @@ function sectionsTitle(n) {
   return `All ${WORDS[n] || n} sections, connected.`;
 }
 
-const LABELS = { P: 'On time', L: 'Late', E: 'Earned leave', CL: 'Casual leave', A: 'Absent' };
+const LABELS = { P: 'On time', L: 'Late', LV: 'On leave', A: 'Absent' };
 export const StatusPillLabel = (s) => LABELS[s] || 'Not marked';
