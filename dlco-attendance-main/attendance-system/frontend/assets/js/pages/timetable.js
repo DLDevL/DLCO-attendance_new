@@ -31,7 +31,7 @@ export function TimetableGrid(tt, subjects, { editable = false } = {}) {
         return html`${raw(`<${tag} class="tt-slot filled ${editable ? 'editable' : ''} ${now2}" style="background:${tint(color)}"`)} ${attrs}>
           <span class="s" style="color:${color}">${sub?.short || slot.code}</span>
           <span class="r">${sub?.name || 'Unknown subject'}</span>
-          <span class="r">${slot.room || ''}</span>${raw(`</${tag}>`)}`;
+          <span class="r">${[slot.cls, slot.room].filter(Boolean).join(' · ')}</span>${raw(`</${tag}>`)}`;
       })}`;
     })}
   </div></div>`;
@@ -47,7 +47,7 @@ export default async function timetablePage(root, ctx) {
 
   const me = svc.me();
   if (!me) {
-    mount($('#tt', root), Card({ body: EmptyState('No class linked to your account yet', 'Ask your teacher to add you with the same email you signed up with.', 'link-2-off') }));
+    mount($('#tt', root), Card({ body: EmptyState('No class linked to your account yet', 'Ask your admin to add you with the same email you signed up with.', 'link-2-off') }));
     return;
   }
   const [tt, subjects] = await Promise.all([svc.getTimetable(me.cls), svc.listSubjects()]);
@@ -55,7 +55,7 @@ export default async function timetablePage(root, ctx) {
   const empty = !Object.values(tt).flat().some(Boolean);
   mount($('#tt', root), Card({
     title: `${me.cls} · weekly schedule`,
-    sub: svc.isMock() ? 'Demo timetable' : svc.linkedToServer() ? 'Published by your teacher — updates appear here automatically' : 'Set up by your teacher on this device',
-    body: empty ? EmptyState('No timetable published yet', 'Your teacher hasn’t added periods for your section.', 'calendar-x') : TimetableGrid(tt, subjects),
+    sub: svc.isMock() ? 'Demo timetable' : svc.linkedToServer() ? 'Published by your college. Updates appear here automatically.' : 'Saved on this device',
+    body: empty ? EmptyState('No timetable published yet', 'No periods have been added for your section.', 'calendar-x') : TimetableGrid(tt, subjects),
   }));
 }

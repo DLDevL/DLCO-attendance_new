@@ -10,26 +10,31 @@ export default async function applyLeave(root, ctx) {
   mount(root, html`
     <div class="page-head"><div>
       <h1 class="page-title">Apply for leave</h1>
-      <p class="page-sub">Tell your teacher when and why. You’ll see the decision here.</p>
+      <p class="page-sub">Tell your admin when and why. You’ll see the decision here.</p>
     </div></div>
     <div class="grid-main">
       ${Card({
         title: 'New request',
-        sub: svc.isMock() ? 'Demo mode — requests are saved in this browser' : svc.linkedToServer() ? 'Goes straight to your teacher’s Leave Requests page' : 'Saved in this browser only (server not set up yet)',
+        sub: svc.isMock() ? 'Demo mode — requests are saved in this browser' : 'Goes straight to your admin’s Leave Requests page',
         body: me ? html`<form id="leave-form" class="form-grid" novalidate>
           <div class="field full"><label for="l-type">Type of leave</label><select id="l-type" class="select" name="type"><option value="">Choose a type</option>${TYPES.map((t) => html`<option>${t}</option>`)}</select><span class="field-error" data-err="type"></span></div>
           <div class="field"><label for="l-from">From</label><input id="l-from" class="input" type="date" name="from" min="${isoDate()}"><span class="field-error" data-err="from"></span></div>
           <div class="field"><label for="l-to">To</label><input id="l-to" class="input" type="date" name="to" min="${isoDate()}"><span class="field-error" data-err="to"></span></div>
           <div class="field full"><label for="l-reason">Reason</label><textarea id="l-reason" class="textarea" name="reason" maxlength="500" placeholder="A sentence or two is enough."></textarea><span class="field-error" data-err="reason"></span></div>
           <div class="full row" style="justify-content:flex-end">${Button('Submit request', { variant: 'primary', icon: 'send', type: 'submit' })}</div>
-        </form>` : EmptyState('Your account isn’t linked to a student record yet', 'Ask your teacher to add you with the email you signed up with.', 'link-2-off'),
+        </form>` : EmptyState('Your account isn’t linked to a student record yet', 'Ask your admin to add you with the email you signed up with.', 'link-2-off'),
       })}
       <div id="history">${Skeleton.block(260)}</div>
     </div>`);
 
+  let reqs = [];
   async function loadHistory() {
-    const reqs = await svc.listLeaveRequests();
-    if (ctx.isStale()) return;
+    reqs = await svc.listLeaveRequests();
+    if (!ctx.isStale()) paintHistory();
+  }
+  const reload = () => loadHistory().catch((e) => toast(e.message, { error: true }));
+
+  function paintHistory() {
     const decided = reqs.filter((r) => r.status !== 'pending').length;
     mount($('#history', root), Card({
       title: 'Your requests',
@@ -48,17 +53,17 @@ export default async function applyLeave(root, ctx) {
       const pending = !!el.dataset.pending;
       const ok = await confirmDialog({
         title: pending ? 'Withdraw this request?' : 'Remove this request?',
-        message: pending ? 'Your teacher won’t see it any more.' : 'It will be removed from your history and your teacher’s list.',
+        message: pending ? 'Your admin won’t see it any more.' : 'It will be removed from your history and your admin’s list.',
         confirmLabel: pending ? 'Withdraw' : 'Remove', danger: true,
       });
       if (!ok) return;
-      try { await svc.deleteLeaveRequest(el.dataset.delReq); toast(pending ? 'Request withdrawn' : 'Request removed'); loadHistory(); }
+      try { await svc.deleteLeaveRequest(el.dataset.delReq); toast(pending ? 'Request withdrawn' : 'Request removed'); reload(); }
       catch (e) { toast(e.message, { error: true }); }
     }),
     on(root, 'click', '[data-action="clear-history"]', async () => {
       const ok = await confirmDialog({ title: 'Clear request history?', message: 'All approved and rejected requests will be removed. Pending requests stay.', confirmLabel: 'Clear history', danger: true });
       if (!ok) return;
-      try { const n = await svc.clearLeaveHistory(); toast(`Removed ${n} request${n === 1 ? '' : 's'}`); loadHistory(); }
+      try { const n = await svc.clearLeaveHistory(); toast(`Removed ${n} request${n === 1 ? '' : 's'}`); reload(); }
       catch (e) { toast(e.message, { error: true }); }
     }),
   ];
@@ -81,11 +86,12 @@ export default async function applyLeave(root, ctx) {
       try {
         await svc.createLeaveRequest({ type: d.type, from: d.from, to: d.to, reason: d.reason.trim() });
         form.reset();
-        toast('Request sent to your teacher');
-        loadHistory();
+        toast('Request sent to your admin');
+        reload();
       } catch (err) { toast(err.message, { error: true }); }
     });
   }
   await loadHistory();
+  offs.push(svc.watchLeaveRequests(() => reqs, (now) => { reqs = now; if (!ctx.isStale()) paintHistory(); }));
   return () => offs.forEach((f) => f());
 }

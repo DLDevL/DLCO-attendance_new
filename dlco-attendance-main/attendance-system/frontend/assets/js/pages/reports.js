@@ -47,7 +47,7 @@ export default async function reportsPage(root, ctx) {
   async function load() {
     ['#subj', '#stud'].forEach((id) => mount($(id, root), Skeleton.block(260)));
     const range = state.preset === 'all' ? {} : { from: state.from, to: state.to };
-    const [rep, subj, warned] = await Promise.all([svc.getReport({ cls: state.cls || undefined, ...range }), svc.getSubjectAverages(state.cls || undefined), svc.getWarnings()]);
+    const [rep, subj, warned] = await Promise.all([svc.getReport({ cls: state.cls || undefined, ...range }), svc.getSubjectAverages(state.cls || undefined, range), svc.getWarnings()]);
     if (ctx.isStale()) return;
     report = rep;
     warnings = warned;
@@ -64,20 +64,20 @@ export default async function reportsPage(root, ctx) {
       ${tile('Average attendance', avg === null ? '—' : `${pct1(avg)}%`, 'lavender', 'percent')}
       ${tile('Students', report.length, 'mint', 'users')}
       ${tile('Defaulters', defaulters.length, 'pink', 'triangle-alert')}
-      ${tile('Days recorded', sessions, 'peach', 'calendar-check')}`);
+      ${tile('Classes recorded', sessions, 'peach', 'calendar-check')}`);
 
     const f = focus && report.find((r) => r.id === focus);
     mount($('#focus', root), f ? html`<div class="card lavender" style="margin-bottom:20px"><div class="row">
       ${PersonCell(f.name, `${f.roll} · ${f.cls}`, f.name)}<span class="spacer"></span>
       <span><b>${f.attendancePct ?? '—'}${f.attendancePct === null ? '' : '%'}</b> <span class="c-muted">in range</span></span>
-      <span class="c-muted">${f.present} present · ${f.absent} absent · ${f.late} late · ${f.elUsed + f.clUsed} leave</span>
+      <span class="c-muted">${f.present} present · ${f.absent} absent · ${f.late} late · ${f.leave} leave</span>
       ${StatusPill(f.status)}</div></div>` : '');
 
     if (subj?.length) {
       mount($('#subj', root), html`<div class="chart-box tall"><canvas id="c-subj" role="img" aria-label="Subject-wise attendance"></canvas></div>`);
       bars($('#c-subj', root), { labels: subj.map((s) => s.subject.short || s.subject.code), values: subj.map((s) => Math.round(s.pct * 10) / 10), colors: subj.map((s) => s.subject.color + 'CC'), threshold: THRESHOLD });
     } else {
-      mount($('#subj', root), EmptyState('Subject-wise data isn’t available yet', 'The attendance API records one status per day, not per subject. Once it stores the subject, this chart fills in.', 'book-open'));
+      mount($('#subj', root), EmptyState('No subject-wise attendance in this range', 'It appears once teachers mark attendance for their subjects.', 'book-open'));
     }
 
     const low = [...withData].sort((a, b) => a.attendancePct - b.attendancePct).slice(0, 12);
@@ -98,8 +98,8 @@ export default async function reportsPage(root, ctx) {
         { label: 'Student', render: (r) => PersonCell(r.name, r.roll, r.name) },
         { label: 'Section', render: (r) => r.cls },
         { label: 'Attendance', render: (r) => html`<b class="${r.attendancePct < 50 ? 'c-bad' : 'c-late'}">${r.attendancePct}%</b>` },
-        { label: 'Present / days', render: (r) => `${r.present + r.elUsed + r.clUsed} / ${r.totalSessions}` },
-        { label: 'Need to attend', render: (r) => { const need = Math.max(0, Math.ceil(((THRESHOLD / 100) * r.totalSessions - (r.present + r.elUsed + r.clUsed)) / (1 - THRESHOLD / 100))); return `${need} more in a row`; } },
+        { label: 'Present / classes', render: (r) => `${r.present + r.leave} / ${r.totalSessions}` },
+        { label: 'Need to attend', render: (r) => { const need = Math.max(0, Math.ceil(((THRESHOLD / 100) * r.totalSessions - (r.present + r.leave)) / (1 - THRESHOLD / 100))); return `${need} more in a row`; } },
         { label: 'Status', render: (r) => StatusPill(r.status) },
         { label: '', align: 'right', render: (r) => (warnings[r.id]
           ? html`<span class="pill pill-leave">${Icon('check')} Warned ${warnings[r.id]}</span>`
@@ -117,8 +117,8 @@ export default async function reportsPage(root, ctx) {
   function exportCSV() {
     if (!report.length) return toast('Nothing to export yet', { error: true });
     downloadFile(`attendance-report-${state.preset === 'all' ? 'all' : `${state.from}_${state.to}`}.csv`, toCSV([
-      ['Name', 'Roll', 'Section', 'Days', 'Present', 'Late', 'Absent', 'EL used', 'CL used', 'Attendance %', 'Status'],
-      ...report.map((r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.late, r.absent, r.elUsed, r.clUsed, r.attendancePct ?? '', r.status]),
+      ['Name', 'Roll', 'Section', 'Classes', 'Present', 'Late', 'Absent', 'Leave', 'Attendance %', 'Status'],
+      ...report.map((r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.late, r.absent, r.leave, r.attendancePct ?? '', r.status]),
     ]));
     toast('CSV downloaded');
   }
@@ -135,8 +135,8 @@ export default async function reportsPage(root, ctx) {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Attendance report', 40, 50);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(107, 114, 128);
       doc.text(`${rangeLabel()} · ${state.cls || 'All sections'} · generated ${new Date().toLocaleString()}`, 40, 68);
-      const head = [['Name', 'Roll', 'Section', 'Days', 'Present', 'Absent', 'Leave', '%']];
-      const row = (r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.absent, r.elUsed + r.clUsed, r.attendancePct ?? '—'];
+      const head = [['Name', 'Roll', 'Section', 'Classes', 'Present', 'Absent', 'Leave', '%']];
+      const row = (r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.absent, r.leave, r.attendancePct ?? '—'];
       const defaulters = report.filter((r) => r.attendancePct !== null && r.attendancePct < THRESHOLD);
       const styles = { headStyles: { fillColor: [109, 40, 217] }, styles: { fontSize: 9 }, alternateRowStyles: { fillColor: [247, 246, 243] } };
       doc.setTextColor(26, 26, 26); doc.setFontSize(12); doc.text(`Defaulters (below ${THRESHOLD}%): ${defaulters.length}`, 40, 96);
