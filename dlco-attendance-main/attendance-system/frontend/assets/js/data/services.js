@@ -559,7 +559,6 @@ export async function getStaff() {
 /** Add a teacher by email; they join now, or when they sign up with it. */
 export const addTeacher = (email) => api('POST', '/admin/teachers', { email });
 export const removeInvite = (email) => api('DELETE', `/admin/invites?email=${encodeURIComponent(email)}`);
-export const makeAdmin = (id) => api('PUT', `/admin/teachers/${encodeURIComponent(id)}`, { role: 'admin' });
 export const removeTeacher = (id) => api('DELETE', `/admin/teachers/${encodeURIComponent(id)}`);
 export const declineSubjectRequest = (id) => api('POST', `/admin/requests/${encodeURIComponent(id)}/decline`);
 /** { teacherId, cls, code, periods: [{ day, period }], room } */
