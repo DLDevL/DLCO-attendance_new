@@ -45,7 +45,7 @@ Each role has its own portal, chosen on the sign-in screen.
 
 | Part | Built with |
 |---|---|
-| Frontend | HTML, CSS and vanilla JavaScript (ES modules, no build step), Chart.js, Lucide icons |
+| Frontend | HTML, CSS, JavaScript (ES modules) and React 18 (JSX, compiled with esbuild; React itself is in `assets/js/vendor`), Chart.js, Lucide icons |
 | Backend | Node.js + Express 5 |
 | Database & auth | Supabase (Postgres, email + Google sign-in) |
 | Emails | Custom SMTP through Supabase |
@@ -69,6 +69,18 @@ dlco-attendance-main/
             ├── css/              # theme tokens, layout, login page
             └── js/               # router, pages, components, API + data layer
 ```
+
+## Editing the React pages
+
+The React pages are the `.jsx` files in `assets/js/pages`. Browsers can't run JSX, so they are compiled into one generated file, `assets/js/build/react-pages.js`, which is committed so hosting needs no build step. After editing a `.jsx` file (run `npm install` once first):
+
+```bash
+cd dlco-attendance-main/attendance-system/backend
+npm run jsx         # compile once
+npm run jsx:watch   # recompile on every save
+```
+
+---
 
 ## Run it locally
 

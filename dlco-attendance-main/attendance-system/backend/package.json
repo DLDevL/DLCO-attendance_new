@@ -5,7 +5,9 @@
   "scripts": {
     "start": "node index.js",
     "test": "node test/run-tests.js",
-    "dev:local": "node test/dev-local.js"
+    "dev:local": "node test/dev-local.js",
+    "jsx": "node build-jsx.js",
+    "jsx:watch": "node build-jsx.js --watch"
   },
   "author": "",
   "license": "MIT",
@@ -19,6 +21,7 @@
   },
   "devDependencies": {
     "embedded-postgres": "^17.5.0-beta.15",
+    "esbuild": "^0.28.2",
     "pg": "^8.23.1"
   }
 }

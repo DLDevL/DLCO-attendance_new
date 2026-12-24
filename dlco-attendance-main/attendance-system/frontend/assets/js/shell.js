@@ -47,20 +47,23 @@ const EXTRA = ['profile', 'settings'];
 /** First page of each portal. Teachers are asked which subjects they want at every sign-in. */
 export const homeFor = (role) => ({ admin: 'overview', teacher: 'my-subjects' }[role] || 'my-attendance');
 
+/** The .jsx pages, compiled into one file by `npm run jsx`. */
+const reactPage = (name) => import('./build/react-pages.js').then((pages) => ({ default: pages[name] }));
+
 const PAGES = {
-  overview: () => (isAdmin() ? import('./pages/overview.js') : import('./pages/student-overview.js')),
+  overview: () => (isAdmin() ? import('./pages/overview.js') : reactPage('student-overview')),
   attendance: () => import('./pages/attendance.js'),
-  'my-subjects': () => import('./pages/my-subjects.js'),
+  'my-subjects': () => reactPage('my-subjects'),
   students: () => import('./pages/students.js'),
-  classes: () => import('./pages/classes.js'),
+  classes: () => reactPage('classes'),
   staff: () => import('./pages/staff.js'),
-  leaves: () => import('./pages/leaves.js'),
+  leaves: () => reactPage('leaves'),
   reports: () => import('./pages/reports.js'),
-  'my-attendance': () => import('./pages/my-attendance.js'),
-  timetable: () => import('./pages/timetable.js'),
-  'apply-leave': () => import('./pages/apply-leave.js'),
-  profile: () => import('./pages/profile.js'),
-  settings: () => import('./pages/profile.js'),
+  'my-attendance': () => reactPage('my-attendance'),
+  timetable: () => reactPage('timetable'),
+  'apply-leave': () => reactPage('apply-leave'),
+  profile: () => reactPage('profile'),
+  settings: () => reactPage('profile'),
 };
 
 export function displayName(user) {
