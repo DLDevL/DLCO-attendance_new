@@ -50,10 +50,9 @@ export default async function staffPage(root, ctx) {
         empty: 'No teachers yet. Add one by email, or ask them to enter your email in their portal.',
         emptyIcon: 'users',
         columns: [
-          { label: 'Name', render: (t) => PersonCell(t.name, t.email, t.email) },
           {
-            label: 'Role',
-            render: (t) => !t.onStaff ? html`<span class="pill pill-late" title="Sent you a request. They join your staff when you assign them a subject.">New request</span>` : html`<select class="select" style="width:auto" data-role="${t.id}" aria-label="Role for ${t.name}"><option value="teacher" selected>Teacher</option><option value="admin">Admin</option></select>`,
+            label: 'Name',
+            render: (t) => t.onStaff ? PersonCell(t.name, t.email, t.email) : html`<div class="row" style="gap:10px">${PersonCell(t.name, t.email, t.email)}<span class="pill pill-late" title="Sent you a request. They join your staff when you assign them a subject.">New request</span></div>`,
           },
           {
             label: 'Wants to teach',
@@ -227,12 +226,6 @@ export default async function staffPage(root, ctx) {
       const a = teacher(el.dataset.unassign).teaches[el.dataset.i];
       act({ title: `Unassign ${a.code} in ${a.cls}?`, message: 'Its timetable periods in this class are removed too.', confirmLabel: 'Unassign' },
         () => svc.unassignSubject(a.cls, a.code));
-    }),
-    on(root, 'change', '[data-role]', (_, el) => {
-      const t = teacher(el.dataset.role);
-      el.value = 'teacher'; // the row disappears if it goes through
-      act({ title: `Make ${t.name} an admin?`, message: 'They leave your staff and get their own separate, empty workspace. You can’t see each other’s data, and you can’t undo this here.', confirmLabel: 'Make admin' },
-        () => svc.makeAdmin(t.id));
     }),
     on(root, 'click', '[data-uninvite]', (_, el) => act(
       { title: `Remove ${el.dataset.uninvite}?`, message: 'They won’t join your staff when they sign up.', confirmLabel: 'Remove' },

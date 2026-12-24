@@ -8,6 +8,7 @@ const express = require('express');
 const cors = require('cors');
 const path = require('path');
 const { supabase, db } = require('./supabase');
+const { adoptClasses } = require('./adopt');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -1281,6 +1282,8 @@ async function claimTeacher(req, id) {
   // They work for this admin now, so requests still waiting with other admins are void.
   const { error: e3 } = await db.from('subject_requests').delete().eq('teacher_id', id).eq('status', 'pending').neq('admin_id', req.user.id);
   if (e3) throw e3;
+  // Classes they teach that lost their admin come along, with their students.
+  if ((await adoptClasses(db, req.user.id, id)).length) req._scope = null;
   return true;
 }
 const CLAIMED = { error: 'This teacher has just joined another admin’s staff.' };

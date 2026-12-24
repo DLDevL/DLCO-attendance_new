@@ -70,7 +70,7 @@ export default async function reportsPage(root, ctx) {
     mount($('#focus', root), f ? html`<div class="card lavender" style="margin-bottom:20px"><div class="row">
       ${PersonCell(f.name, `${f.roll} · ${f.cls}`, f.name)}<span class="spacer"></span>
       <span><b>${f.attendancePct ?? '—'}${f.attendancePct === null ? '' : '%'}</b> <span class="c-muted">in range</span></span>
-      <span class="c-muted">${f.present} present · ${f.absent} absent · ${f.late} late · ${f.leave} leave</span>
+      <span class="c-muted">${f.present} present · ${f.absent} absent · ${f.late} late</span>
       ${StatusPill(f.status)}</div></div>` : '');
 
     if (subj?.length) {
@@ -117,8 +117,8 @@ export default async function reportsPage(root, ctx) {
   function exportCSV() {
     if (!report.length) return toast('Nothing to export yet', { error: true });
     downloadFile(`attendance-report-${state.preset === 'all' ? 'all' : `${state.from}_${state.to}`}.csv`, toCSV([
-      ['Name', 'Roll', 'Section', 'Classes', 'Present', 'Late', 'Absent', 'Leave', 'Attendance %', 'Status'],
-      ...report.map((r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.late, r.absent, r.leave, r.attendancePct ?? '', r.status]),
+      ['Name', 'Roll', 'Section', 'Classes', 'Present', 'Late', 'Absent', 'Attendance %', 'Status'],
+      ...report.map((r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.late, r.absent, r.attendancePct ?? '', r.status]),
     ]));
     toast('CSV downloaded');
   }
@@ -135,8 +135,8 @@ export default async function reportsPage(root, ctx) {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text('Attendance report', 40, 50);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(107, 114, 128);
       doc.text(`${rangeLabel()} · ${state.cls || 'All sections'} · generated ${new Date().toLocaleString()}`, 40, 68);
-      const head = [['Name', 'Roll', 'Section', 'Classes', 'Present', 'Absent', 'Leave', '%']];
-      const row = (r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.absent, r.leave, r.attendancePct ?? '—'];
+      const head = [['Name', 'Roll', 'Section', 'Classes', 'Present', 'Absent', '%']];
+      const row = (r) => [r.name, r.roll, r.cls, r.totalSessions, r.present, r.absent, r.attendancePct ?? '—'];
       const defaulters = report.filter((r) => r.attendancePct !== null && r.attendancePct < THRESHOLD);
       const styles = { headStyles: { fillColor: [109, 40, 217] }, styles: { fontSize: 9 }, alternateRowStyles: { fillColor: [247, 246, 243] } };
       doc.setTextColor(26, 26, 26); doc.setFontSize(12); doc.text(`Defaulters (below ${THRESHOLD}%): ${defaulters.length}`, 40, 96);

@@ -478,6 +478,28 @@ async function main() {
       (select count(*) from leave_requests where student_id=$1)::int r, (select count(*) from warnings where student_id=$1)::int w`, [sid1])).rows[0];
     check('her attendance, requests and warnings are removed too', left.a + left.r + left.w === 0, left);
     check('Riya can no longer see a record', (await call(tok.s1, 'GET', '/students')).body.students?.length === 0);
+
+    section('Classes left behind by a deleted admin');
+    const lost = (await pool.query(`insert into classes (name) values ('LOST'), ('CSE-A'), ('SHARED') returning id, name`)).rows;
+    const lostId = (n) => lost.find((x) => x.name === n).id;
+    const oldCn = (await pool.query(`insert into subjects (code, name) values ('CN', 'Computer Networks') returning id`)).rows[0].id;
+    for (const c of lost) await pool.query('insert into class_teachers (class_id, teacher_id) values ($1, $2)', [c.id, people.ta.id]);
+    await pool.query('insert into class_teachers (class_id, teacher_id) values ($1, $2)', [lostId('SHARED'), people.tb.id]);
+    await pool.query('update teachers set admin_id = $1 where id = $2', [people.admin2.id, people.tb.id]);
+    await pool.query('insert into teaching_assignments (class_id, subject_id, teacher_id) values ($1, $2, $3)', [lostId('LOST'), oldCn, people.ta.id]);
+    await pool.query(`insert into timetable_slots (class_id, day, period, subject_id) values ($1, 'Sat', 5, $2)`, [lostId('LOST'), oldCn]);
+    const lostStu = (await pool.query(`insert into students (class_id, roll_no, full_name) values ($1, 'L1', 'Lost One'), ($2, 'L1', 'Lost Two') returning id`, [lostId('LOST'), lostId('CSE-A')])).rows.map((x) => x.id);
+    await pool.query(`insert into attendance (student_id, subject_id, date, status) values ($1, $2, '2026-12-01', 'P')`, [lostStu[0], oldCn]);
+    const seen = async (t) => (await call(t, 'GET', '/students')).body.students.filter((s) => lostStu.includes(s.id)).map((s) => s.cls).sort();
+    check('before: the teacher sees the students, the admin doesn’t', same(await seen(tok.ta), ['CSE-A', 'LOST']) && same(await seen(tok.admin), []));
+    r = await call(tok.admin, 'POST', '/admin/class-teachers', { teacherId: people.ta.id, cls: 'CSE-B' });
+    check('after the admin assigns the teacher, both see them', r.status === 200 && same(await seen(tok.admin), ['CSE-A (2)', 'LOST']) && same(await seen(tok.ta), ['CSE-A (2)', 'LOST']), await seen(tok.admin));
+    check('another admin still doesn’t', same(await seen(A2), []));
+    check('a class shared with another admin’s teacher is left alone', (await pool.query('select admin_id from classes where id = $1', [lostId('SHARED')])).rows[0].admin_id === null);
+    staff = (await call(tok.admin, 'GET', '/admin/staff')).body;
+    check('its subject, teacher and period come along', staff.slots.some((x) => x.cls === 'LOST' && x.code === 'CN' && x.day === 'Sat' && x.period === 5 && x.teacherId === people.ta.id), staff.slots);
+    const lostMarks = (await call(tok.admin, 'GET', '/attendance?cls=LOST&code=CN')).body.attendance;
+    check('and so do its marks', lostMarks?.length === 1 && lostMarks[0].status === 'P', lostMarks);
   } catch (e) {
     console.error('\nTEST RUN CRASHED:', e);
     failures.push('crash: ' + e.message);
