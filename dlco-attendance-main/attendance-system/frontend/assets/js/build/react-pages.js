@@ -692,6 +692,32 @@ function blocks(lines) {
   }
   return out;
 }
+var AWAKE_MS = 10 * 60 * 1e3;
+var GIVE_UP_MS = 100 * 1e3;
+var awakeUntil = 0;
+var waking = null;
+var stayAwake = () => {
+  awakeUntil = Date.now() + AWAKE_MS;
+};
+async function untilReady() {
+  const giveUp = Date.now() + GIVE_UP_MS;
+  for (; ; ) {
+    try {
+      await api("GET", "/chat/ready");
+      return stayAwake();
+    } catch (e) {
+      if (e.code !== "starting" || Date.now() > giveUp) throw e;
+      await new Promise((r) => setTimeout(r, 2e3));
+    }
+  }
+}
+var wakeUp = async () => {
+  if (Date.now() < awakeUntil) return;
+  waking ??= untilReady().finally(() => {
+    waking = null;
+  });
+  await waking;
+};
 var newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 var newChat = () => ({ id: newId(), messages: [], draft: "", busy: false });
 var chats = {};
@@ -705,6 +731,10 @@ function DlcoBuddy({ user }) {
   const log = useRef2(null);
   const input = useRef2(null);
   const demo = !!getAuth()?.demo;
+  useEffect2(() => {
+    if (!demo) wakeUp().catch(() => {
+    });
+  }, []);
   useEffect2(() => {
     chat.changed = () => redraw((n) => n + 1);
     return () => {
@@ -730,14 +760,25 @@ function DlcoBuddy({ user }) {
     chat.draft = "";
     chat.busy = true;
     refresh();
+    const slow = setTimeout(() => {
+      chat.waking = true;
+      chat.changed?.();
+    }, 2500);
     try {
+      await wakeUp();
+      clearTimeout(slow);
+      chat.waking = false;
+      chat.changed?.();
       const { reply } = await api("POST", "/chat", { message, session_id: chat.id });
+      stayAwake();
       chat.messages.push({ from: "buddy", text: reply });
     } catch (e) {
+      if (e.code === "starting") awakeUntil = 0;
       chat.messages.push({ from: "error", text: e.status ? e.message : OFFLINE });
       chat.draft = chat.draft || message;
     }
-    chat.busy = false;
+    clearTimeout(slow);
+    chat.busy = chat.waking = false;
     chat.changed?.();
   };
   const clear = () => {
@@ -753,7 +794,7 @@ function DlcoBuddy({ user }) {
       send(chat.draft);
     }
   };
-  return /* @__PURE__ */ React6.createElement("section", { className: "card flush buddy", "aria-label": "DLCO Buddy chat" }, /* @__PURE__ */ React6.createElement("header", { className: "buddy-head" }, /* @__PURE__ */ React6.createElement("span", { className: "buddy-logo" }, /* @__PURE__ */ React6.createElement(Icon, { name: "graduation-cap" })), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("h2", null, "DLCO Buddy"), /* @__PURE__ */ React6.createElement("p", null, "Your friendly academic companion.")), chat.messages.length > 0 && /* @__PURE__ */ React6.createElement("button", { type: "button", className: "buddy-clear", onClick: clear, disabled: chat.busy }, /* @__PURE__ */ React6.createElement(Icon, { name: "trash-2" }), " Clear chat")), /* @__PURE__ */ React6.createElement("div", { className: "buddy-log", ref: log, role: "log", "aria-live": "polite", tabIndex: 0, "aria-label": "Conversation" }, /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy" }, /* @__PURE__ */ React6.createElement(Markdown, { text: WELCOME })), chat.messages.map((m, i) => /* @__PURE__ */ React6.createElement("div", { key: i, className: `buddy-msg ${m.from}` }, m.from === "buddy" ? /* @__PURE__ */ React6.createElement(Markdown, { text: m.text }) : m.text)), chat.busy && /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy buddy-typing", role: "status", "aria-label": "DLCO Buddy is typing" }, /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null)), !chat.messages.length && /* @__PURE__ */ React6.createElement("div", { className: "buddy-prompts" }, PROMPTS.map((p) => /* @__PURE__ */ React6.createElement("button", { type: "button", key: p, onClick: () => send(p), disabled: demo }, p)))), /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React6.createElement("section", { className: "card flush buddy", "aria-label": "DLCO Buddy chat" }, /* @__PURE__ */ React6.createElement("header", { className: "buddy-head" }, /* @__PURE__ */ React6.createElement("span", { className: "buddy-logo" }, /* @__PURE__ */ React6.createElement(Icon, { name: "graduation-cap" })), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("h2", null, "DLCO Buddy"), /* @__PURE__ */ React6.createElement("p", null, "Your friendly academic companion.")), chat.messages.length > 0 && /* @__PURE__ */ React6.createElement("button", { type: "button", className: "buddy-clear", onClick: clear, disabled: chat.busy }, /* @__PURE__ */ React6.createElement(Icon, { name: "trash-2" }), " Clear chat")), /* @__PURE__ */ React6.createElement("div", { className: "buddy-log", ref: log, role: "log", "aria-live": "polite", tabIndex: 0, "aria-label": "Conversation" }, /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy" }, /* @__PURE__ */ React6.createElement(Markdown, { text: WELCOME })), chat.messages.map((m, i) => /* @__PURE__ */ React6.createElement("div", { key: i, className: `buddy-msg ${m.from}` }, m.from === "buddy" ? /* @__PURE__ */ React6.createElement(Markdown, { text: m.text }) : m.text)), chat.busy && /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy buddy-typing", role: "status", "aria-label": "DLCO Buddy is typing" }, /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null), chat.waking && /* @__PURE__ */ React6.createElement("span", null, "I’m just waking up. This can take up to a minute… ☕")), !chat.messages.length && /* @__PURE__ */ React6.createElement("div", { className: "buddy-prompts" }, PROMPTS.map((p) => /* @__PURE__ */ React6.createElement("button", { type: "button", key: p, onClick: () => send(p), disabled: demo }, p)))), /* @__PURE__ */ React6.createElement(
     "form",
     {
       className: "buddy-form",

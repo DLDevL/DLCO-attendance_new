@@ -198,6 +198,32 @@ function blocks(lines) {
   return out;
 }
 
+/* ── waking up ──
+   A free host puts the AI service to sleep when nobody uses it, and starting again takes up to a
+   minute. So wake it when the chat opens, and hold questions until it is ready. */
+const AWAKE_MS = 10 * 60 * 1000;
+const GIVE_UP_MS = 100 * 1000;
+let awakeUntil = 0;
+let waking = null;
+const stayAwake = () => { awakeUntil = Date.now() + AWAKE_MS; };
+async function untilReady() {
+  const giveUp = Date.now() + GIVE_UP_MS;
+  for (;;) {
+    try {
+      await api('GET', '/chat/ready');
+      return stayAwake();
+    } catch (e) {
+      if (e.code !== 'starting' || Date.now() > giveUp) throw e;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+const wakeUp = async () => {
+  if (Date.now() < awakeUntil) return;
+  waking ??= untilReady().finally(() => { waking = null; });
+  await waking;
+};
+
 /* ── conversation ──
    Kept in memory for this visit only, separately for each account, so it survives moving
    between pages but is never shown to someone else signing in on the same browser. */
@@ -216,6 +242,9 @@ export default function DlcoBuddy({ user }) {
   const input = useRef(null);
   const demo = !!getAuth()?.demo;
 
+  useEffect(() => {
+    if (!demo) wakeUp().catch(() => {}); // a question will report the problem
+  }, []);
   useEffect(() => {
     chat.changed = () => redraw((n) => n + 1); // a reply can arrive after the student has moved to another page and back
     return () => { chat.changed = null; };
@@ -241,14 +270,22 @@ export default function DlcoBuddy({ user }) {
     chat.draft = '';
     chat.busy = true;
     refresh();
+    const slow = setTimeout(() => { chat.waking = true; chat.changed?.(); }, 2500);
     try {
+      await wakeUp();
+      clearTimeout(slow);
+      chat.waking = false;
+      chat.changed?.();
       const { reply } = await api('POST', '/chat', { message, session_id: chat.id });
+      stayAwake();
       chat.messages.push({ from: 'buddy', text: reply });
     } catch (e) {
+      if (e.code === 'starting') awakeUntil = 0;
       chat.messages.push({ from: 'error', text: e.status ? e.message : OFFLINE });
       chat.draft = chat.draft || message; // ready to send again
     }
-    chat.busy = false;
+    clearTimeout(slow);
+    chat.busy = chat.waking = false;
     chat.changed?.();
   };
 
@@ -297,6 +334,7 @@ export default function DlcoBuddy({ user }) {
             <i></i>
             <i></i>
             <i></i>
+            {chat.waking && <span>I’m just waking up. This can take up to a minute… ☕</span>}
           </div>
         )}
         {!chat.messages.length && (

@@ -233,11 +233,22 @@ async function main() {
     check('a message is required', (await call(tok.s1, 'POST', '/chat', { session_id: 'session-1' })).status === 400);
     r = await call(tok.s1, 'DELETE', '/chat/session-1');
     check('a student clears their chat', r.status === 200 && seenByAi.at(-1).method === 'DELETE' && seenByAi.at(-1).url === '/api/chat/session-1', r);
+    r = await call(tok.s1, 'GET', '/chat/ready');
+    check('opening the chat checks the AI service', r.status === 200 && seenByAi.at(-1).url === '/api/health', r);
+    check('only students can wake it', (await call(null, 'GET', '/chat/ready')).status === 401 && (await call(tok.ta, 'GET', '/chat/ready')).status === 403);
+    const gateway = require('http').createServer((_req, res) => { res.writeHead(502, { 'Content-Type': 'text/html' }); res.end('<h1>502</h1>'); });
+    await new Promise((ready) => gateway.listen(0, '127.0.0.1', ready));
+    const aiUrl = process.env.AI_SERVICE_URL;
+    process.env.AI_SERVICE_URL = `http://127.0.0.1:${gateway.address().port}`;
+    r = await call(tok.s1, 'GET', '/chat/ready');
+    check('a host that is still starting says so', r.status === 503 && r.body.code === 'starting', r);
+    gateway.close(); gateway.closeAllConnections();
+    process.env.AI_SERVICE_URL = aiUrl;
     process.env.AI_SERVICE_TOKEN = 'wrong';
     check('a token mix-up is a 503, not a login error', (await call(tok.s1, 'POST', '/chat', chatMsg)).status === 503);
     ai.close(); ai.closeAllConnections();
     r = await call(tok.s1, 'POST', '/chat', chatMsg);
-    check('AI service down → friendly 503', r.status === 503 && /trouble connecting/.test(r.body.error), r);
+    check('AI service down → friendly 503', r.status === 503 && !r.body.code && /trouble connecting/.test(r.body.error), r);
 
     section('Admin portal: classes, subjects, students');
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
