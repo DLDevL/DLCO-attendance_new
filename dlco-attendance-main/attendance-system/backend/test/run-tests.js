@@ -212,6 +212,33 @@ async function main() {
     check('no token → 401', (await call(null, 'GET', '/students')).status === 401);
     check('bad token → 401', (await call('nope', 'GET', '/students')).status === 401);
 
+    section('DLCO Buddy: only signed-in students reach the AI service');
+    const seenByAi = [];
+    const ai = require('http').createServer(async (req, res) => {
+      let raw = ''; for await (const c of req) raw += c;
+      seenByAi.push({ method: req.method, url: req.url, token: req.headers['x-service-token'], student: req.headers['x-student-id'], body: raw && JSON.parse(raw) });
+      const ok = req.headers['x-service-token'] === 'ai-test-token';
+      res.writeHead(ok ? 200 : 401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(ok ? { reply: 'hi', source: 'local' } : { error: 'Not allowed' }));
+    });
+    await new Promise((ready) => ai.listen(0, '127.0.0.1', ready));
+    Object.assign(process.env, { AI_SERVICE_URL: `http://127.0.0.1:${ai.address().port}`, AI_SERVICE_TOKEN: 'ai-test-token' });
+    const chatMsg = { message: 'Explain paging', session_id: 'session-1', student_id: 'someone-else' };
+    check('no login → 401', (await call(null, 'POST', '/chat', chatMsg)).status === 401);
+    check('teachers and admins → 403', (await call(tok.ta, 'POST', '/chat', chatMsg)).status === 403 && (await call(tok.admin, 'POST', '/chat', chatMsg)).status === 403);
+    check('none of those reached the AI service', seenByAi.length === 0);
+    r = await call(tok.s1, 'POST', '/chat', chatMsg);
+    check('a student gets a reply', r.status === 200 && r.body.reply === 'hi', r);
+    check('the student id comes from the login, not the request', seenByAi[0].student === people.s1.id && !('student_id' in seenByAi[0].body), seenByAi[0]);
+    check('a message is required', (await call(tok.s1, 'POST', '/chat', { session_id: 'session-1' })).status === 400);
+    r = await call(tok.s1, 'DELETE', '/chat/session-1');
+    check('a student clears their chat', r.status === 200 && seenByAi.at(-1).method === 'DELETE' && seenByAi.at(-1).url === '/api/chat/session-1', r);
+    process.env.AI_SERVICE_TOKEN = 'wrong';
+    check('a token mix-up is a 503, not a login error', (await call(tok.s1, 'POST', '/chat', chatMsg)).status === 503);
+    ai.close(); ai.closeAllConnections();
+    r = await call(tok.s1, 'POST', '/chat', chatMsg);
+    check('AI service down → friendly 503', r.status === 503 && /trouble connecting/.test(r.body.error), r);
+
     section('Admin portal: classes, subjects, students');
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const classesOf = async (t) => (await call(t, 'GET', '/classes')).body.classes;

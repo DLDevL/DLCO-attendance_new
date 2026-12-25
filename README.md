@@ -23,7 +23,9 @@ Each role has its own portal, chosen on the sign-in screen.
 - **Attendance** — pick one of the sections and subjects your admin assigned you, mark Present / Absent / Late, fix a past day, browse the history
 
 **For students**
-- **My Attendance** — subject-wise percentages plus a *bunk calculator* (how many classes you can still miss and stay above 75%)
+- **Overview** — includes a *bunk check*: how many classes you can still miss and stay at 75%
+- **My Attendance** — subject-wise percentages and a calendar heatmap
+- **DLCO Buddy** — a friendly AI study assistant on the My Attendance page: explains concepts, helps debug code and practises interviews (academic topics only)
 - **Timetable** — the one the admin sets for their section
 - **Apply Leave** — requests go to the admin's Leave Requests page; the approve / reject decision comes back to the student
 - **Warnings** — low-attendance warnings sent from Reports appear on the student's dashboard and in notifications
@@ -48,6 +50,7 @@ Each role has its own portal, chosen on the sign-in screen.
 | Frontend | HTML, CSS, JavaScript (ES modules) and React 18 (JSX, compiled with esbuild; React itself is in `assets/js/vendor`), Chart.js, Lucide icons |
 | Backend | Node.js + Express 5 |
 | Database & auth | Supabase (Postgres, email + Google sign-in) |
+| AI assistant | Python + FastAPI service calling Google Gemini, with a SQLite answer cache |
 | Emails | Custom SMTP through Supabase |
 | Hosting | Vercel |
 
@@ -58,8 +61,10 @@ dlco-attendance-main/
 ├── api/index.js                  # Vercel entry point → loads the Express app
 ├── vercel.json                   # routes /api, /assets, /privacy, /terms and the app
 └── attendance-system/
+    ├── ai-service/               # DLCO Buddy: Python FastAPI service (see its README.md)
     ├── backend/
     │   ├── index.js              # Express API: auth, classes, students, attendance, leaves, reports
+    │   ├── chatbot.js            # passes signed-in students' chat to ai-service
     │   ├── supabase.js           # Supabase clients (reads keys from environment variables)
     │   └── .env.example          # the environment variables you need
     └── frontend/
@@ -103,6 +108,10 @@ npm start
 
 Open **http://localhost:3001**. To look around without an account, open http://localhost:3001/?demo=teacher.
 
+### DLCO Buddy (AI assistant)
+
+The app runs without it; the chat then shows a friendly "try again" message. To turn it on, start the Python service in a second terminal. Setup, caching and troubleshooting are in [`ai-service/README.md`](dlco-attendance-main/attendance-system/ai-service/README.md).
+
 ### Test and try it locally (no Supabase needed)
 
 ```bash
@@ -124,6 +133,8 @@ Both use a throwaway local Postgres and a stand-in for Supabase (`backend/test/`
 ## Deploying
 
 The repo deploys to Vercel from `main`. Set the same variables as in `.env.example` under **Vercel → Project → Settings → Environment Variables**.
+
+Vercel runs only the Express app. DLCO Buddy's Python service needs its own always-on host; see [Deploying](dlco-attendance-main/attendance-system/ai-service/README.md#deploying) in its README.
 
 ## Contributing
 

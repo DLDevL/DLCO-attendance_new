@@ -422,6 +422,9 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
 
 app.use('/api', requireAuth);
 
+// DLCO Buddy, the students' AI study assistant (chatbot.js → the Python service in ai-service/).
+app.use('/api/chat', requireStudent, require('./chatbot'));
+
 // PUT /api/profile — edit your own name and phone
 app.put('/api/profile', async (req, res) => {
   const patch = {};
