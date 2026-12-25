@@ -43,7 +43,7 @@ To try the chatbot without the website, a login or a running server:
 .venv\Scripts\python -m app.chat
 ```
 
-Each reply says whether it came from Python, the cache or Gemini. Commands: `/clear`, `/stats`, `/exit`. It uses the same cache and Gemini quota as the website. (It needs `httpx`, which `google-genai` installs.)
+Each reply says whether it came from Python, the cache or Gemini. Commands: `/clear`, `/stats`, `/exit`. It uses the same cache and Gemini quota as the website.
 
 ## What happens to a message
 

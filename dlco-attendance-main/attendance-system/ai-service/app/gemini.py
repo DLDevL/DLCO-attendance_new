@@ -1,7 +1,7 @@
 """The only place that talks to Gemini. One attempt per question: retries would spend more quota."""
 from dataclasses import dataclass
 
-import httpx
+import httpx2  # what google-genai uses to connect, so these are the errors it raises
 from google import genai
 from google.genai import errors, types
 
@@ -52,9 +52,9 @@ class GeminiClient:
             )
         except errors.APIError as e:
             raise self._explain(e) from None
-        except httpx.TimeoutException:
+        except httpx2.TimeoutException:
             raise GeminiError("timeout", 504, TIMEOUT) from None
-        except httpx.HTTPError as e:
+        except httpx2.HTTPError as e:
             raise GeminiError(f"network:{type(e).__name__}", 503, TROUBLE) from None
 
         text = (r.text or "").strip() if r.candidates else ""

@@ -1,10 +1,11 @@
 """Runs without Gemini: a fake client counts the calls. `python -m pytest` in ai-service/."""
+import socket
 import sqlite3
 import threading
 import time
 from types import SimpleNamespace
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from google.genai import errors, types
@@ -248,7 +249,7 @@ def test_crash_hides_details(svc):
     (errors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED", "message": "k"}}), 503),
     (errors.ClientError(400, {"error": {"status": "INVALID_ARGUMENT", "message": "API key not valid"}}), 503),
     (errors.ServerError(500, {"error": {"status": "INTERNAL", "message": "k"}}), 503),
-    (httpx.ReadTimeout("t"), 504), (httpx.ConnectError("n"), 503),
+    (httpx2.ReadTimeout("t"), 504), (httpx2.ConnectError("n"), 503),
 ])
 def test_gemini_errors_become_friendly(raised, status):
     def boom(**_):
@@ -258,6 +259,19 @@ def test_gemini_errors_become_friendly(raised, status):
     with pytest.raises(GeminiError) as e:
         g.answer("q", [])
     assert e.value.status == status and "API" not in e.value.message
+
+
+@pytest.mark.parametrize("listening,status", [(True, 504), (False, 503)])
+def test_real_connection_problems(monkeypatch, listening, status):
+    """The real Google client against a server that never answers, and against a closed port."""
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        if listening:
+            server.listen()
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", f"http://127.0.0.1:{server.getsockname()[1]}")
+        with pytest.raises(GeminiError) as e:
+            GeminiClient(Settings(api_key="x", timeout_seconds=1 if listening else 10)).answer("q", [])
+    assert e.value.status == status, e.value.reason
 
 
 @pytest.mark.parametrize("finish,ok", [("STOP", True), ("MAX_TOKENS", False), ("SAFETY", None)])
