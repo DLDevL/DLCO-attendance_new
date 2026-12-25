@@ -537,9 +537,254 @@ var leaves_default = reactPage4(async (render, ctx) => {
 
 // ../frontend/assets/js/pages/my-attendance.jsx
 import { isoDate as isoDate3, parseISO as parseISO3, addDays, fmtShort as fmtShort3, pct1 } from "../core/html.js";
-import React6, { useState as useState4, reactPage as reactPage5 } from "../core/react.js";
+import React7, { reactPage as reactPage5 } from "../core/react.js";
 import { ring } from "../core/charts.js";
 import * as svc5 from "../data/services.js";
+
+// ../frontend/assets/js/dlco-buddy.jsx
+import React6, { useEffect as useEffect2, useRef as useRef2, useState as useState4 } from "../core/react.js";
+import { api, getAuth } from "../core/api.js";
+var WELCOME = `Hey there! 👋
+
+I’m DLCO Buddy, your academic companion.
+
+Stuck on a programming concept? Preparing for an interview? Need help understanding a difficult subject?
+
+Don’t worry, we’ve got this! Ask me anything related to academics, and let’s figure it out together. 😊`;
+var PROMPTS = [
+  "Explain a programming concept.",
+  "Help me debug my code.",
+  "Teach me Data Structures and Algorithms.",
+  "Explain Machine Learning.",
+  "Prepare me for a technical interview.",
+  "Help me understand DBMS."
+];
+var OFFLINE = "Oops! I’m having a little trouble connecting right now. Please try again in a moment. 😊";
+var MAX_CHARS = 4e3;
+var KEYWORDS = new Set(
+  `abstract and as assert async await bool boolean break byte case catch char class const constexpr continue def default del delete do double elif else enum
+  except export extends False final finally float for from func function global goto if implements import in include inline instanceof int interface is lambda let long
+  namespace new None nonlocal not null nullptr or package pass private protected public raise return self short signed sizeof static std string String struct super
+  switch template this throw throws True true false try typedef typename undefined union unsigned using var virtual void volatile while with yield`.split(/\s+/)
+);
+var SQL = new Set(
+  `add all alter and as asc avg between by case check commit constraint count create database default delete desc distinct drop else end exists foreign from full group
+  having in index inner insert int into is join key left like limit max min not null on or order outer primary references right rollback select set sum table then
+  union unique update values varchar view when where`.split(/\s+/)
+);
+function Code({ text, lang }) {
+  const sql = /sql/.test(lang);
+  const hash = /^(py|python|sh|bash|shell|r|ruby|ya?ml)/.test(lang);
+  const comment = sql ? "--.*|/\\*[\\s\\S]*?\\*/" : hash ? "#.*" : "//.*|/\\*[\\s\\S]*?\\*/";
+  const token = new RegExp(`(${comment})|("(?:\\\\.|[^"\\\\\\n])*"|'(?:\\\\.|[^'\\\\\\n])*'|\`[^\`]*\`)|\\b(\\d[\\w.]*)\\b|([A-Za-z_]\\w*)`, "g");
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(token)) {
+    const [all, com, str, num, word] = m;
+    const cls = com ? "c" : str ? "s" : num ? "n" : (sql ? SQL.has(word.toLowerCase()) : KEYWORDS.has(word)) ? "k" : /^\s*\(/.test(text.slice(m.index + all.length, m.index + all.length + 4)) ? "f" : null;
+    if (!cls) continue;
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(
+      /* @__PURE__ */ React6.createElement("span", { key: m.index, className: `tok-${cls}` }, all)
+    );
+    last = m.index + all.length;
+  }
+  out.push(text.slice(last));
+  return /* @__PURE__ */ React6.createElement("code", null, out);
+}
+function CodeBlock({ text, lang }) {
+  const [copied, setCopied] = useState4(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+    }
+  };
+  return /* @__PURE__ */ React6.createElement("div", { className: "buddy-code" }, /* @__PURE__ */ React6.createElement("div", { className: "buddy-code-head" }, /* @__PURE__ */ React6.createElement("span", null, lang || "code"), /* @__PURE__ */ React6.createElement("button", { type: "button", onClick: copy }, copied ? "Copied" : "Copy")), /* @__PURE__ */ React6.createElement("pre", { tabIndex: 0 }, /* @__PURE__ */ React6.createElement(Code, { text, lang })));
+}
+function inline(text) {
+  const out = [];
+  const token = /(`+)([\s\S]+?)\1|\*\*([\s\S]+?)\*\*|(?<![\w*])\*([^\s*](?:(?:\*\*[^*\n]+\*\*|[^*\n])*[^\s*])?)\*(?![\w*])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let last = 0;
+  for (const m of text.matchAll(token)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const k = m.index;
+    if (m[2]) out.push(/* @__PURE__ */ React6.createElement("code", { key: k, className: "code" }, m[2]));
+    else if (m[3]) out.push(/* @__PURE__ */ React6.createElement("strong", { key: k }, inline(m[3])));
+    else if (m[4]) out.push(/* @__PURE__ */ React6.createElement("em", { key: k }, inline(m[4])));
+    else
+      out.push(
+        /* @__PURE__ */ React6.createElement("a", { key: k, href: m[6], target: "_blank", rel: "noopener noreferrer nofollow" }, m[5])
+      );
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+var FENCE = /^(\s*)(```+|~~~+)\s*([\w+#.-]*)/;
+var ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+var HEADING = /^\s*(#{1,6})\s+(.*?)\s*#*$/;
+var RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+var TABLE_LINE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+var cells = (line) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+var indentOf = (line) => line.match(/^\s*/)[0].length;
+function Markdown({ text }) {
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, blocks(text.replace(/\r\n/g, "\n").replace(/\t/g, "    ").split("\n")));
+}
+function blocks(lines) {
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const key = i;
+    let m;
+    if (!line.trim()) {
+      i++;
+    } else if (m = line.match(FENCE)) {
+      const code = [];
+      for (i++; i < lines.length && !lines[i].trim().startsWith(m[2]); i++) code.push(lines[i].slice(Math.min(m[1].length, indentOf(lines[i]))));
+      i++;
+      out.push(/* @__PURE__ */ React6.createElement(CodeBlock, { key, text: code.join("\n"), lang: m[3].toLowerCase() }));
+    } else if (m = line.match(HEADING)) {
+      out.push(
+        /* @__PURE__ */ React6.createElement("p", { key, className: "buddy-h", role: "heading", "aria-level": 4 }, inline(m[2]))
+      );
+      i++;
+    } else if (RULE.test(line)) {
+      out.push(/* @__PURE__ */ React6.createElement("hr", { key }));
+      i++;
+    } else if (line.includes("|") && TABLE_LINE.test(lines[i + 1] || "") && lines[i + 1].includes("|")) {
+      const head = cells(line);
+      const rows = [];
+      for (i += 2; i < lines.length && lines[i].includes("|"); i++) rows.push(cells(lines[i]));
+      out.push(
+        /* @__PURE__ */ React6.createElement("div", { key, className: "buddy-table" }, /* @__PURE__ */ React6.createElement("table", null, /* @__PURE__ */ React6.createElement("thead", null, /* @__PURE__ */ React6.createElement("tr", null, head.map((c, n) => /* @__PURE__ */ React6.createElement("th", { key: n }, inline(c))))), /* @__PURE__ */ React6.createElement("tbody", null, rows.map((r, n) => /* @__PURE__ */ React6.createElement("tr", { key: n }, head.map((_, c) => /* @__PURE__ */ React6.createElement("td", { key: c }, inline(r[c] || ""))))))))
+      );
+    } else if (/^\s*>/.test(line)) {
+      const quote = [];
+      for (; i < lines.length && /^\s*>/.test(lines[i]); i++) quote.push(lines[i].replace(/^\s*>\s?/, ""));
+      out.push(/* @__PURE__ */ React6.createElement("blockquote", { key }, blocks(quote)));
+    } else if (m = line.match(ITEM)) {
+      const indent = m[1].length;
+      const ordered = /\d/.test(m[2]);
+      const start = parseInt(m[2], 10) || 1;
+      const items = [];
+      while (i < lines.length) {
+        const it = lines[i].match(ITEM);
+        if (it && indentOf(lines[i]) <= indent && /\d/.test(it[2]) === ordered) items.push([it[3]]);
+        else if (indentOf(lines[i]) > indent && lines[i].trim()) items[items.length - 1].push(lines[i]);
+        else if (!lines[i].trim() && i + 1 < lines.length && (indentOf(lines[i + 1]) > indent || lines[i + 1].match(ITEM) && /\d/.test(lines[i + 1].match(ITEM)[2]) === ordered)) items[items.length - 1].push("");
+        else break;
+        i++;
+      }
+      const li = items.map(([first, ...rest], n) => {
+        const depth = Math.min(...rest.filter((l) => l.trim()).map(indentOf));
+        return /* @__PURE__ */ React6.createElement("li", { key: n }, inline(first), rest.length > 0 && blocks(rest.map((l) => l.slice(depth))));
+      });
+      out.push(ordered ? /* @__PURE__ */ React6.createElement("ol", { key, start }, li) : /* @__PURE__ */ React6.createElement("ul", { key }, li));
+    } else {
+      const para = [line];
+      for (i++; i < lines.length && lines[i].trim() && ![FENCE, HEADING, ITEM, RULE].some((r) => r.test(lines[i])) && !/^\s*>/.test(lines[i]) && !TABLE_LINE.test(lines[i + 1] || ""); i++) para.push(lines[i]);
+      out.push(/* @__PURE__ */ React6.createElement("p", { key }, inline(para.map((l) => l.trim()).join("\n"))));
+    }
+  }
+  return out;
+}
+var newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+var newChat = () => ({ id: newId(), messages: [], draft: "", busy: false });
+var chats = {};
+function DlcoBuddy({ user }) {
+  const chat = chats[user.id] ??= newChat();
+  const [, redraw] = useState4(0);
+  const refresh = () => {
+    redraw((n) => n + 1);
+    chat.changed?.();
+  };
+  const log = useRef2(null);
+  const input = useRef2(null);
+  const demo = !!getAuth()?.demo;
+  useEffect2(() => {
+    chat.changed = () => redraw((n) => n + 1);
+    return () => {
+      chat.changed = null;
+    };
+  }, [chat]);
+  useEffect2(() => {
+    const el = log.current;
+    const last = el.querySelector(".buddy-msg:last-of-type");
+    if (!chat.messages.length) return;
+    const reply = !chat.busy && last && last.offsetHeight > el.clientHeight;
+    el.scrollTo({ top: reply ? last.offsetTop - 12 : el.scrollHeight, behavior: "smooth" });
+  }, [chat.messages.length, chat.busy]);
+  useEffect2(() => {
+    const el = input.current;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight + 2, 140)}px`;
+  }, [chat.draft]);
+  const send = async (text) => {
+    const message = text.trim();
+    if (!message || chat.busy || demo) return;
+    chat.messages.push({ from: "me", text: message });
+    chat.draft = "";
+    chat.busy = true;
+    refresh();
+    try {
+      const { reply } = await api("POST", "/chat", { message, session_id: chat.id });
+      chat.messages.push({ from: "buddy", text: reply });
+    } catch (e) {
+      chat.messages.push({ from: "error", text: e.status ? e.message : OFFLINE });
+      chat.draft = chat.draft || message;
+    }
+    chat.busy = false;
+    chat.changed?.();
+  };
+  const clear = () => {
+    api("DELETE", `/chat/${chat.id}`).catch(() => {
+    });
+    Object.assign(chat, { id: newId(), messages: [], draft: "" });
+    refresh();
+    input.current.focus();
+  };
+  const onKey = (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send(chat.draft);
+    }
+  };
+  return /* @__PURE__ */ React6.createElement("section", { className: "card flush buddy", "aria-label": "DLCO Buddy chat" }, /* @__PURE__ */ React6.createElement("header", { className: "buddy-head" }, /* @__PURE__ */ React6.createElement("span", { className: "buddy-logo" }, /* @__PURE__ */ React6.createElement(Icon, { name: "graduation-cap" })), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("h2", null, "DLCO Buddy"), /* @__PURE__ */ React6.createElement("p", null, "Your friendly academic companion.")), chat.messages.length > 0 && /* @__PURE__ */ React6.createElement("button", { type: "button", className: "buddy-clear", onClick: clear, disabled: chat.busy }, /* @__PURE__ */ React6.createElement(Icon, { name: "trash-2" }), " Clear chat")), /* @__PURE__ */ React6.createElement("div", { className: "buddy-log", ref: log, role: "log", "aria-live": "polite", tabIndex: 0, "aria-label": "Conversation" }, /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy" }, /* @__PURE__ */ React6.createElement(Markdown, { text: WELCOME })), chat.messages.map((m, i) => /* @__PURE__ */ React6.createElement("div", { key: i, className: `buddy-msg ${m.from}` }, m.from === "buddy" ? /* @__PURE__ */ React6.createElement(Markdown, { text: m.text }) : m.text)), chat.busy && /* @__PURE__ */ React6.createElement("div", { className: "buddy-msg buddy buddy-typing", role: "status", "aria-label": "DLCO Buddy is typing" }, /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null), /* @__PURE__ */ React6.createElement("i", null)), !chat.messages.length && /* @__PURE__ */ React6.createElement("div", { className: "buddy-prompts" }, PROMPTS.map((p) => /* @__PURE__ */ React6.createElement("button", { type: "button", key: p, onClick: () => send(p), disabled: demo }, p)))), /* @__PURE__ */ React6.createElement(
+    "form",
+    {
+      className: "buddy-form",
+      onSubmit: (e) => {
+        e.preventDefault();
+        send(chat.draft);
+      }
+    },
+    /* @__PURE__ */ React6.createElement(
+      "textarea",
+      {
+        ref: input,
+        className: "textarea",
+        rows: 1,
+        maxLength: MAX_CHARS,
+        "aria-label": "Your question",
+        placeholder: demo ? "Sign in with a student account to chat" : "Ask an academic question…",
+        disabled: demo,
+        value: chat.draft,
+        onChange: (e) => {
+          chat.draft = e.target.value;
+          refresh();
+        },
+        onKeyDown: onKey
+      }
+    ),
+    /* @__PURE__ */ React6.createElement("button", { type: "submit", className: "btn btn-primary btn-icon", "aria-label": "Send", disabled: demo || chat.busy || !chat.draft.trim() }, /* @__PURE__ */ React6.createElement(Icon, { name: "send" }))
+  ), /* @__PURE__ */ React6.createElement("p", { className: "buddy-note" }, "DLCO Buddy can make mistakes, so check important answers. Please don’t share private details."));
+}
+
+// ../frontend/assets/js/pages/my-attendance.jsx
 var ATTENDED = /* @__PURE__ */ new Set(["P", "L", "LV"]);
 function bunk(a, t, p) {
   if (!t) return { pct: null, skip: 0, need: 0 };
@@ -549,18 +794,18 @@ function bunk(a, t, p) {
 }
 function BunkLine({ skip, need, target }) {
   if (need)
-    return /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Attend ", /* @__PURE__ */ React6.createElement("b", null, need), " more class", need === 1 ? "" : "es", " in a row to reach ", target, "%.");
+    return /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Attend ", /* @__PURE__ */ React7.createElement("b", null, need), " more class", need === 1 ? "" : "es", " in a row to reach ", target, "%.");
   if (skip)
-    return /* @__PURE__ */ React6.createElement(React6.Fragment, null, "You can skip ", /* @__PURE__ */ React6.createElement("b", null, skip), " more class", skip === 1 ? "" : "es", " and stay at ", target, "%.");
-  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, "You’re right on ", target, "% — don’t skip the next one.");
+    return /* @__PURE__ */ React7.createElement(React7.Fragment, null, "You can skip ", /* @__PURE__ */ React7.createElement("b", null, skip), " more class", skip === 1 ? "" : "es", " and stay at ", target, "%.");
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, "You’re right on ", target, "% — don’t skip the next one.");
 }
 function RingCard({ title, sub, label, center, centerLabel, chart, rows }) {
-  return /* @__PURE__ */ React6.createElement(Card, { title, sub }, /* @__PURE__ */ React6.createElement("div", { className: "ring-wrap" }, /* @__PURE__ */ React6.createElement("div", { className: "ring-box" }, /* @__PURE__ */ React6.createElement(ChartCanvas, { "aria-label": label, draw: (canvas) => ring(canvas, chart) }), /* @__PURE__ */ React6.createElement("div", { className: "ring-center" }, /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("div", { className: "v" }, center, "%"), /* @__PURE__ */ React6.createElement("div", { className: "l" }, centerLabel)))), /* @__PURE__ */ React6.createElement("div", null, rows.map((r) => /* @__PURE__ */ React6.createElement("div", { key: r.name, className: "subj-row" }, /* @__PURE__ */ React6.createElement("i", { style: { background: r.color } }), /* @__PURE__ */ React6.createElement("span", null, r.name), /* @__PURE__ */ React6.createElement("b", { className: r.bad ? "c-bad" : "" }, r.value))))));
+  return /* @__PURE__ */ React7.createElement(Card, { title, sub }, /* @__PURE__ */ React7.createElement("div", { className: "ring-wrap" }, /* @__PURE__ */ React7.createElement("div", { className: "ring-box" }, /* @__PURE__ */ React7.createElement(ChartCanvas, { "aria-label": label, draw: (canvas) => ring(canvas, chart) }), /* @__PURE__ */ React7.createElement("div", { className: "ring-center" }, /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("div", { className: "v" }, center, "%"), /* @__PURE__ */ React7.createElement("div", { className: "l" }, centerLabel)))), /* @__PURE__ */ React7.createElement("div", null, rows.map((r) => /* @__PURE__ */ React7.createElement("div", { key: r.name, className: "subj-row" }, /* @__PURE__ */ React7.createElement("i", { style: { background: r.color } }), /* @__PURE__ */ React7.createElement("span", null, r.name), /* @__PURE__ */ React7.createElement("b", { className: r.bad ? "c-bad" : "" }, r.value))))));
 }
 function SubjectRing({ subjStats }) {
   const tot = subjStats.reduce((a, s) => ({ h: a.h + s.held, at: a.at + s.attended }), { h: 0, at: 0 });
   const pct = (s) => s.attended / s.held * 100;
-  return /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(
     RingCard,
     {
       title: "Subject-wise",
@@ -579,14 +824,14 @@ function SubjectRing({ subjStats }) {
 }
 function BreakdownRing({ count, total, overall }) {
   if (!total)
-    return /* @__PURE__ */ React6.createElement(Card, { title: "Breakdown", sub: "All your classes so far" }, /* @__PURE__ */ React6.createElement(EmptyState, { title: "No classes recorded yet", icon: "chart-pie" }));
+    return /* @__PURE__ */ React7.createElement(Card, { title: "Breakdown", sub: "All your classes so far" }, /* @__PURE__ */ React7.createElement(EmptyState, { title: "No classes recorded yet", icon: "chart-pie" }));
   const parts = [
     ["Present", count("P"), "#22C55E"],
     ["Late", count("L"), "#F59E0B"],
     ["Leave", count("LV"), "#8B5CF6"],
     ["Absent", count("A"), "#F43F5E"]
   ].filter((p) => p[1]);
-  return /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(
     RingCard,
     {
       title: "Breakdown",
@@ -598,35 +843,6 @@ function BreakdownRing({ count, total, overall }) {
       rows: parts.map(([name, value, color]) => ({ name, value, color }))
     }
   );
-}
-var faded = { fontSize: 12.5, opacity: 0.85 };
-function BunkCalculator({ subjStats, attended, total }) {
-  const [target, setTarget] = useState4(75);
-  const p = target / 100;
-  const rows = subjStats?.length ? subjStats.map((s) => ({ name: s.subject?.short || s.code, full: s.subject?.name || s.code, ...bunk(s.attended, s.held, p), a: s.attended, t: s.held })) : null;
-  const base = rows && svc5.isMock() ? rows.reduce((acc, r) => ({ a: acc.a + r.a, t: acc.t + r.t }), { a: 0, t: 0 }) : { a: attended, t: total };
-  const o = bunk(base.a, base.t, p);
-  return /* @__PURE__ */ React6.createElement("section", { className: "card purple", style: { height: "100%" } }, /* @__PURE__ */ React6.createElement("div", { className: "follow-title" }, "Bunk calculator ", /* @__PURE__ */ React6.createElement(Icon, { name: "calculator" })), /* @__PURE__ */ React6.createElement("p", { className: "follow-text", style: { marginBottom: 14 } }, base.t ? /* @__PURE__ */ React6.createElement(BunkLine, { ...o, target }) : "Once classes are recorded, this tells you how many you can miss."), /* @__PURE__ */ React6.createElement("div", { className: "row", style: { marginBottom: 14, gap: 8 } }, /* @__PURE__ */ React6.createElement("label", { htmlFor: "target", style: faded }, "Target"), /* @__PURE__ */ React6.createElement(
-    "select",
-    {
-      id: "target",
-      className: "select",
-      value: target,
-      onChange: (e) => setTarget(Number(e.target.value)),
-      style: { width: "auto", height: 34, backgroundColor: "rgba(255,255,255,.14)", borderColor: "rgba(255,255,255,.25)", color: "#fff" }
-    },
-    [60, 65, 70, 75, 80, 85, 90].map((v) => /* @__PURE__ */ React6.createElement("option", { key: v, value: v, style: { color: "#1A1A1A" } }, v, "%"))
-  ), /* @__PURE__ */ React6.createElement("span", { style: faded }, base.a, " of ", base.t, " attended")), rows && /* @__PURE__ */ React6.createElement("div", { style: { background: "rgba(255,255,255,.1)", borderRadius: 14, padding: "6px 12px" } }, rows.map((r) => /* @__PURE__ */ React6.createElement(
-    "div",
-    {
-      key: r.name,
-      className: "row",
-      style: { justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid rgba(255,255,255,.12)", fontSize: 13, flexWrap: "nowrap" }
-    },
-    /* @__PURE__ */ React6.createElement("span", { title: r.full, style: { minWidth: 52, fontWeight: 600 } }, r.name),
-    /* @__PURE__ */ React6.createElement("span", { style: { opacity: 0.85 } }, pct1(r.pct * 100), "%"),
-    /* @__PURE__ */ React6.createElement("span", { style: { textAlign: "right" } }, r.need ? /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("b", null, "+", r.need), " to attend") : /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("b", null, r.skip), " can skip"))
-  ))));
 }
 var HEAT_LEGEND = [
   ["#4ADE80", "Present"],
@@ -642,12 +858,12 @@ function Heatmap({ recs }) {
   const weeks = Math.min(18, Math.max(6, Math.ceil((end - oldest) / (7 * 864e5)) + 1));
   const start = addDays(end, -(weeks * 7 - 1));
   const firstMonday = addDays(start, -((start.getDay() + 6) % 7));
-  const cells = [];
+  const cells2 = [];
   for (let d = new Date(firstMonday); d <= end; d = addDays(d, 1)) {
     const iso = isoDate3(d);
     const st = map[iso];
-    cells.push(
-      /* @__PURE__ */ React6.createElement(
+    cells2.push(
+      /* @__PURE__ */ React7.createElement(
         "span",
         {
           key: iso,
@@ -658,7 +874,7 @@ function Heatmap({ recs }) {
     );
   }
   const recent = recs.slice(0, 6);
-  return /* @__PURE__ */ React6.createElement(Card, { title: "Calendar heatmap", sub: `Last ${weeks} weeks · each square is a day, Monday at the top` }, /* @__PURE__ */ React6.createElement("div", { className: "heat", role: "img", "aria-label": "Daily attendance heatmap" }, cells), /* @__PURE__ */ React6.createElement("div", { className: "legend" }, HEAT_LEGEND.map(([background, label]) => /* @__PURE__ */ React6.createElement("span", { key: label }, /* @__PURE__ */ React6.createElement("i", { style: { background } }), label))), recent.length > 0 && /* @__PURE__ */ React6.createElement("p", { className: "section-label", style: { marginTop: 20 } }, "Recent classes"), recent.length > 0 && /* @__PURE__ */ React6.createElement("div", { className: "row", style: { gap: 8 } }, recent.map((r, i) => /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(Card, { title: "Calendar heatmap", sub: `Last ${weeks} weeks · each square is a day, Monday at the top` }, /* @__PURE__ */ React7.createElement("div", { className: "heat", role: "img", "aria-label": "Daily attendance heatmap" }, cells2), /* @__PURE__ */ React7.createElement("div", { className: "legend" }, HEAT_LEGEND.map(([background, label]) => /* @__PURE__ */ React7.createElement("span", { key: label }, /* @__PURE__ */ React7.createElement("i", { style: { background } }), label))), recent.length > 0 && /* @__PURE__ */ React7.createElement("p", { className: "section-label", style: { marginTop: 20 } }, "Recent classes"), recent.length > 0 && /* @__PURE__ */ React7.createElement("div", { className: "row", style: { gap: 8 } }, recent.map((r, i) => /* @__PURE__ */ React7.createElement(
     "span",
     {
       key: i,
@@ -673,23 +889,23 @@ function Heatmap({ recs }) {
       }
     },
     `${fmtShort3(parseISO3(r.date))}${r.code ? ` · ${r.code}` : ""} `,
-    /* @__PURE__ */ React6.createElement(StatusPill, { status: r.status })
+    /* @__PURE__ */ React7.createElement(StatusPill, { status: r.status })
   ))));
 }
-function MyAttendance({ me: me6, recs, subjStats }) {
+function MyAttendance({ user, me: me6, recs, subjStats }) {
   const count = (s) => recs.filter((r) => r.status === s).length;
   const two = (n) => String(n).padStart(2, "0");
   const total = recs.length;
   const attended = recs.filter((r) => ATTENDED.has(r.status)).length;
   const overall = total ? attended / total * 100 : null;
-  return /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(
     PageHead,
     {
       date: `${me6.roll} · ${me6.cls}`,
       title: "My attendance",
-      sub: overall === null ? "No classes recorded yet." : overall >= 75 ? "You’re on track. Keep the streak going." : "You’re below 75% — the calculator below shows how to get back."
+      sub: overall === null ? "No classes recorded yet." : overall >= 75 ? "You’re on track. Keep the streak going." : /* @__PURE__ */ React7.createElement(BunkLine, { ...bunk(attended, total, 0.75), target: 75 })
     }
-  ), /* @__PURE__ */ React6.createElement("div", { className: "stats" }, /* @__PURE__ */ React6.createElement(
+  ), /* @__PURE__ */ React7.createElement("div", { className: "stats" }, /* @__PURE__ */ React7.createElement(
     StatCard,
     {
       label: "Overall attendance",
@@ -701,7 +917,7 @@ function MyAttendance({ me: me6, recs, subjStats }) {
       tone: "lavender",
       wide: true
     }
-  ), /* @__PURE__ */ React6.createElement(StatCard, { label: "Late", value: two(count("L")), icon: "clock", note: "Counted as present", tone: "peach" }), /* @__PURE__ */ React6.createElement(StatCard, { label: "On leave", value: two(count("LV")), icon: "calendar", note: "Not counted as absent", tone: "mint" }), /* @__PURE__ */ React6.createElement(
+  ), /* @__PURE__ */ React7.createElement(StatCard, { label: "Late", value: two(count("L")), icon: "clock", note: "Counted as present", tone: "peach" }), /* @__PURE__ */ React7.createElement(StatCard, { label: "On leave", value: two(count("LV")), icon: "calendar", note: "Not counted as absent", tone: "mint" }), /* @__PURE__ */ React7.createElement(
     StatCard,
     {
       label: "Absent",
@@ -710,41 +926,41 @@ function MyAttendance({ me: me6, recs, subjStats }) {
       note: count("A") ? `Each one costs about ${total ? pct1(100 / total) : 0} pp` : "Perfect so far",
       tone: "pink"
     }
-  )), /* @__PURE__ */ React6.createElement("div", { className: "grid-2", style: { marginBottom: 20 } }, /* @__PURE__ */ React6.createElement("div", null, subjStats?.length ? /* @__PURE__ */ React6.createElement(SubjectRing, { subjStats }) : /* @__PURE__ */ React6.createElement(BreakdownRing, { count, total, overall })), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(BunkCalculator, { subjStats, attended, total }))), /* @__PURE__ */ React6.createElement(Heatmap, { recs }));
+  )), /* @__PURE__ */ React7.createElement("div", { className: "grid-2", style: { marginBottom: 20 } }, /* @__PURE__ */ React7.createElement("div", null, subjStats?.length ? /* @__PURE__ */ React7.createElement(SubjectRing, { subjStats }) : /* @__PURE__ */ React7.createElement(BreakdownRing, { count, total, overall })), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(DlcoBuddy, { user }))), /* @__PURE__ */ React7.createElement(Heatmap, { recs }));
 }
 var my_attendance_default = reactPage5(async (render, ctx) => {
   const me6 = svc5.me();
   if (!me6) {
     render(
-      /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(PageHead, { title: "My attendance" }), /* @__PURE__ */ React6.createElement(Card, null, /* @__PURE__ */ React6.createElement(
+      /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(PageHead, { title: "My attendance" }), /* @__PURE__ */ React7.createElement(Card, null, /* @__PURE__ */ React7.createElement(
         EmptyState,
         {
           title: "Your account isn’t linked to a student record yet",
           icon: "link-2-off",
           sub: `You’re signed in as ${ctx.user.email}. Ask your admin to add you (or fix your email) on their Students page using exactly this address — your attendance, timetable and leave will appear here automatically.`
         }
-      )))
+      )), /* @__PURE__ */ React7.createElement("div", { style: { marginTop: 20 } }, /* @__PURE__ */ React7.createElement(DlcoBuddy, { user: ctx.user })))
     );
     return;
   }
   render(
-    /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(PageHead, { title: "My attendance", sub: `${me6.name} · ${me6.roll} · ${me6.cls}` }), /* @__PURE__ */ React6.createElement(SkeletonStats, null), /* @__PURE__ */ React6.createElement("div", { className: "grid-2", style: { marginBottom: 20 } }, /* @__PURE__ */ React6.createElement(SkeletonBlock, { h: 320 }), /* @__PURE__ */ React6.createElement(SkeletonBlock, { h: 320 })), /* @__PURE__ */ React6.createElement(SkeletonBlock, { h: 220 }))
+    /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(PageHead, { title: "My attendance", sub: `${me6.name} · ${me6.roll} · ${me6.cls}` }), /* @__PURE__ */ React7.createElement(SkeletonStats, null), /* @__PURE__ */ React7.createElement("div", { className: "grid-2", style: { marginBottom: 20 } }, /* @__PURE__ */ React7.createElement(SkeletonBlock, { h: 320 }), /* @__PURE__ */ React7.createElement(SkeletonBlock, { h: 320 })), /* @__PURE__ */ React7.createElement(SkeletonBlock, { h: 220 }))
   );
   const [recs, subjStats] = await Promise.all([svc5.getAttendance(), svc5.getSubjectStats(me6.id)]);
   if (ctx.isStale()) return;
-  render(/* @__PURE__ */ React6.createElement(MyAttendance, { me: me6, recs, subjStats }));
+  render(/* @__PURE__ */ React7.createElement(MyAttendance, { user: ctx.user, me: me6, recs, subjStats }));
 });
 
 // ../frontend/assets/js/pages/my-subjects.jsx
 import { parseISO as parseISO4, fmtShort as fmtShort4 } from "../core/html.js";
-import React7, { reactPage as reactPage6 } from "../core/react.js";
+import React8, { reactPage as reactPage6 } from "../core/react.js";
 import * as svc6 from "../data/services.js";
 import { toast as toast4 } from "../components.js";
 var PILL = { pending: ["pending", "Waiting for admin"], assigned: ["approved", "Assigned"], declined: ["rejected", "Declined"] };
 var small = { fontSize: 12 };
 function SubjectPick({ s, r, onWithdraw }) {
   const waiting = r?.status === "pending";
-  return /* @__PURE__ */ React7.createElement("div", { className: "subject-pick" }, /* @__PURE__ */ React7.createElement("label", null, waiting ? /* @__PURE__ */ React7.createElement(Icon, { name: "clock" }) : /* @__PURE__ */ React7.createElement("input", { type: "checkbox", name: "subject", value: s.code }), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("b", { style: { color: s.color } }, s.code), /* @__PURE__ */ React7.createElement("span", { className: "c-muted" }, s.name))), r && /* @__PURE__ */ React7.createElement("div", { className: "row", style: { gap: 6, justifyContent: "space-between" } }, /* @__PURE__ */ React7.createElement(StatusPill, { status: PILL[r.status][0], label: PILL[r.status][1] }), waiting ? /* @__PURE__ */ React7.createElement("button", { type: "button", className: "row-action", onClick: () => onWithdraw(r.id), "aria-label": `Withdraw ${s.code}`, title: "Withdraw" }, /* @__PURE__ */ React7.createElement(Icon, { name: "x" })) : /* @__PURE__ */ React7.createElement("span", { className: "c-muted", style: small }, fmtShort4(parseISO4(r.createdAt.slice(0, 10))))), waiting && r.adminEmail && /* @__PURE__ */ React7.createElement("span", { className: "c-muted", style: { ...small, overflowWrap: "anywhere" } }, "Sent to ", r.adminEmail));
+  return /* @__PURE__ */ React8.createElement("div", { className: "subject-pick" }, /* @__PURE__ */ React8.createElement("label", null, waiting ? /* @__PURE__ */ React8.createElement(Icon, { name: "clock" }) : /* @__PURE__ */ React8.createElement("input", { type: "checkbox", name: "subject", value: s.code }), /* @__PURE__ */ React8.createElement("span", null, /* @__PURE__ */ React8.createElement("b", { style: { color: s.color } }, s.code), /* @__PURE__ */ React8.createElement("span", { className: "c-muted" }, s.name))), r && /* @__PURE__ */ React8.createElement("div", { className: "row", style: { gap: 6, justifyContent: "space-between" } }, /* @__PURE__ */ React8.createElement(StatusPill, { status: PILL[r.status][0], label: PILL[r.status][1] }), waiting ? /* @__PURE__ */ React8.createElement("button", { type: "button", className: "row-action", onClick: () => onWithdraw(r.id), "aria-label": `Withdraw ${s.code}`, title: "Withdraw" }, /* @__PURE__ */ React8.createElement(Icon, { name: "x" })) : /* @__PURE__ */ React8.createElement("span", { className: "c-muted", style: small }, fmtShort4(parseISO4(r.createdAt.slice(0, 10))))), waiting && r.adminEmail && /* @__PURE__ */ React8.createElement("span", { className: "c-muted", style: { ...small, overflowWrap: "anywhere" } }, "Sent to ", r.adminEmail));
 }
 function PickForm({ info: { admin, adminEmail, subjects, requests }, onSubmit, onWithdraw }) {
   const latest = {};
@@ -752,7 +968,7 @@ function PickForm({ info: { admin, adminEmail, subjects, requests }, onSubmit, o
     latest[r.subject] ||= r;
   });
   const locked = adminEmail ? { readOnly: true, title: "You’re on this admin’s staff" } : {};
-  return /* @__PURE__ */ React7.createElement(Card, { title: "CSE core subjects", sub: admin ? `Your admin: ${admin}` : "Only the admin whose email you enter will see your request." }, /* @__PURE__ */ React7.createElement("form", { onSubmit }, /* @__PURE__ */ React7.createElement("div", { className: "grid-auto" }, subjects.map((s) => /* @__PURE__ */ React7.createElement(SubjectPick, { key: s.code, s, r: latest[s.code], onWithdraw }))), /* @__PURE__ */ React7.createElement("div", { className: "row", style: { alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginTop: 16 } }, /* @__PURE__ */ React7.createElement("div", { className: "field", style: { flex: "1 1 260px", maxWidth: 420 } }, /* @__PURE__ */ React7.createElement("label", { htmlFor: "admin-email" }, "Admin’s email"), /* @__PURE__ */ React7.createElement(
+  return /* @__PURE__ */ React8.createElement(Card, { title: "CSE core subjects", sub: admin ? `Your admin: ${admin}` : "Only the admin whose email you enter will see your request." }, /* @__PURE__ */ React8.createElement("form", { onSubmit }, /* @__PURE__ */ React8.createElement("div", { className: "grid-auto" }, subjects.map((s) => /* @__PURE__ */ React8.createElement(SubjectPick, { key: s.code, s, r: latest[s.code], onWithdraw }))), /* @__PURE__ */ React8.createElement("div", { className: "row", style: { alignItems: "flex-end", justifyContent: "space-between", gap: 12, flexWrap: "wrap", marginTop: 16 } }, /* @__PURE__ */ React8.createElement("div", { className: "field", style: { flex: "1 1 260px", maxWidth: 420 } }, /* @__PURE__ */ React8.createElement("label", { htmlFor: "admin-email" }, "Admin’s email"), /* @__PURE__ */ React8.createElement(
     "input",
     {
       id: "admin-email",
@@ -764,26 +980,26 @@ function PickForm({ info: { admin, adminEmail, subjects, requests }, onSubmit, o
       defaultValue: adminEmail || requests[0]?.adminEmail || "",
       ...locked
     }
-  )), /* @__PURE__ */ React7.createElement(Button, { label: "Send to admin", variant: "primary", icon: "send", type: "submit" }))));
+  )), /* @__PURE__ */ React8.createElement(Button, { label: "Send to admin", variant: "primary", icon: "send", type: "submit" }))));
 }
 function Week({ tt, taught }) {
   const any = Object.values(tt).flat().some(Boolean);
-  return /* @__PURE__ */ React7.createElement(Card, { title: "Your timetable", sub: any ? "Assigned by your admin. Changes they make show up here." : "" }, any ? /* @__PURE__ */ React7.createElement(TimetableGrid, { tt, subjects: taught }) : /* @__PURE__ */ React7.createElement(EmptyState, { title: "No timetable assigned yet", sub: "It appears here once your admin assigns your class and periods.", icon: "calendar-clock" }));
+  return /* @__PURE__ */ React8.createElement(Card, { title: "Your timetable", sub: any ? "Assigned by your admin. Changes they make show up here." : "" }, any ? /* @__PURE__ */ React8.createElement(TimetableGrid, { tt, subjects: taught }) : /* @__PURE__ */ React8.createElement(EmptyState, { title: "No timetable assigned yet", sub: "It appears here once your admin assigns your class and periods.", icon: "calendar-clock" }));
 }
 function MySubjects({ data, version, onSubmit, onWithdraw }) {
-  return /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(
+  return /* @__PURE__ */ React8.createElement("div", null, /* @__PURE__ */ React8.createElement(
     PageHead,
     {
       title: "Which subjects would you like to teach?",
       sub: "Pick one or more and enter your admin’s email. They receive the request and assign your class and timetable."
     },
-    /* @__PURE__ */ React7.createElement("div", { className: "page-actions" }, /* @__PURE__ */ React7.createElement(LinkButton, { label: "Go to attendance", href: "#/attendance", icon: "clipboard-check" }))
-  ), /* @__PURE__ */ React7.createElement("div", { className: "stack" }, /* @__PURE__ */ React7.createElement("div", null, data ? /* @__PURE__ */ React7.createElement(PickForm, { key: version, info: data.info, onSubmit, onWithdraw }) : /* @__PURE__ */ React7.createElement(SkeletonBlock, { h: 260 })), /* @__PURE__ */ React7.createElement("div", null, data ? /* @__PURE__ */ React7.createElement(Week, { tt: data.tt, taught: data.taught }) : /* @__PURE__ */ React7.createElement(SkeletonBlock, { h: 320 }))));
+    /* @__PURE__ */ React8.createElement("div", { className: "page-actions" }, /* @__PURE__ */ React8.createElement(LinkButton, { label: "Go to attendance", href: "#/attendance", icon: "clipboard-check" }))
+  ), /* @__PURE__ */ React8.createElement("div", { className: "stack" }, /* @__PURE__ */ React8.createElement("div", null, data ? /* @__PURE__ */ React8.createElement(PickForm, { key: version, info: data.info, onSubmit, onWithdraw }) : /* @__PURE__ */ React8.createElement(SkeletonBlock, { h: 260 })), /* @__PURE__ */ React8.createElement("div", null, data ? /* @__PURE__ */ React8.createElement(Week, { tt: data.tt, taught: data.taught }) : /* @__PURE__ */ React8.createElement(SkeletonBlock, { h: 320 }))));
 }
 var my_subjects_default = reactPage6(async (render, ctx) => {
   let data = null;
   let version = 0;
-  const paint = () => render(/* @__PURE__ */ React7.createElement(MySubjects, { data, version, onSubmit: submit, onWithdraw: withdraw }));
+  const paint = () => render(/* @__PURE__ */ React8.createElement(MySubjects, { data, version, onSubmit: submit, onWithdraw: withdraw }));
   async function load() {
     const [info, tt, taught] = await Promise.all([svc6.getSubjectRequests(), svc6.getMyTimetable(), svc6.listSubjects()]);
     if (ctx.isStale()) return;
@@ -821,14 +1037,14 @@ var my_subjects_default = reactPage6(async (render, ctx) => {
 });
 
 // ../frontend/assets/js/pages/profile.jsx
-import React8, { useState as useState5, reactPage as reactPage7 } from "../core/react.js";
+import React9, { useState as useState5, reactPage as reactPage7 } from "../core/react.js";
 import * as svc7 from "../data/services.js";
-import { getAuth, saveAuth, isStaff, api } from "../core/api.js";
+import { getAuth as getAuth2, saveAuth, isStaff, api as api2 } from "../core/api.js";
 import { toast as toast5 } from "../components.js";
 import { getProfile, saveProfile } from "../auth.js";
 import { roleLabel } from "../shell.js";
 function Field({ id, label, full, ...input }) {
-  return /* @__PURE__ */ React8.createElement("div", { className: full ? "field full" : "field" }, /* @__PURE__ */ React8.createElement("label", { htmlFor: id }, label), /* @__PURE__ */ React8.createElement("input", { id, className: "input", ...input }));
+  return /* @__PURE__ */ React9.createElement("div", { className: full ? "field full" : "field" }, /* @__PURE__ */ React9.createElement("label", { htmlFor: id }, label), /* @__PURE__ */ React9.createElement("input", { id, className: "input", ...input }));
 }
 function Profile({ initial, user, me: me6, fallbackName, onSave }) {
   const [form, setForm] = useState5(initial);
@@ -851,14 +1067,14 @@ function Profile({ initial, user, me: me6, fallbackName, onSave }) {
     }
   };
   const name = `${form.firstName} ${form.lastName}`.trim() || fallbackName;
-  return /* @__PURE__ */ React8.createElement("div", null, /* @__PURE__ */ React8.createElement(PageHead, { title: "Profile", sub: "How you appear across the app." }), /* @__PURE__ */ React8.createElement("div", { className: "grid-main" }, /* @__PURE__ */ React8.createElement(Card, { title: "Your details" }, /* @__PURE__ */ React8.createElement("form", { className: "form-grid", noValidate: true, onSubmit: submit }, /* @__PURE__ */ React8.createElement(Field, { id: "p-first", label: "First name", ...bind("firstName") }), /* @__PURE__ */ React8.createElement(Field, { id: "p-last", label: "Last name", ...bind("lastName") }), /* @__PURE__ */ React8.createElement(Field, { id: "p-phone", label: "Phone", full: true, placeholder: "+91 98765 43210", ...bind("phone") }), /* @__PURE__ */ React8.createElement(Field, { id: "p-email", label: "Email", full: true, value: user.email, disabled: true }), /* @__PURE__ */ React8.createElement("div", { className: "full row", style: { justifyContent: "flex-end" } }, /* @__PURE__ */ React8.createElement(Button, { label: saving ? "Saving…" : "Save", variant: "primary", icon: "check", type: "submit", disabled: saving })))), /* @__PURE__ */ React8.createElement("section", { className: "card lavender", style: { textAlign: "center" } }, /* @__PURE__ */ React8.createElement("div", { style: { display: "grid", placeItems: "center", gap: 10, padding: "10px 0" } }, /* @__PURE__ */ React8.createElement(Avatar, { name, size: "xl", seed: user.email }), /* @__PURE__ */ React8.createElement("div", null, /* @__PURE__ */ React8.createElement("div", { className: "tile-name" }, name), /* @__PURE__ */ React8.createElement("div", { className: "tile-meta" }, user.email)), /* @__PURE__ */ React8.createElement("span", { className: "pill pill-leave" }, roleLabel(user)), me6 && /* @__PURE__ */ React8.createElement("div", { className: "tile-meta" }, me6.roll, " · ", me6.cls)))));
+  return /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement(PageHead, { title: "Profile", sub: "How you appear across the app." }), /* @__PURE__ */ React9.createElement("div", { className: "grid-main" }, /* @__PURE__ */ React9.createElement(Card, { title: "Your details" }, /* @__PURE__ */ React9.createElement("form", { className: "form-grid", noValidate: true, onSubmit: submit }, /* @__PURE__ */ React9.createElement(Field, { id: "p-first", label: "First name", ...bind("firstName") }), /* @__PURE__ */ React9.createElement(Field, { id: "p-last", label: "Last name", ...bind("lastName") }), /* @__PURE__ */ React9.createElement(Field, { id: "p-phone", label: "Phone", full: true, placeholder: "+91 98765 43210", ...bind("phone") }), /* @__PURE__ */ React9.createElement(Field, { id: "p-email", label: "Email", full: true, value: user.email, disabled: true }), /* @__PURE__ */ React9.createElement("div", { className: "full row", style: { justifyContent: "flex-end" } }, /* @__PURE__ */ React9.createElement(Button, { label: saving ? "Saving…" : "Save", variant: "primary", icon: "check", type: "submit", disabled: saving })))), /* @__PURE__ */ React9.createElement("section", { className: "card lavender", style: { textAlign: "center" } }, /* @__PURE__ */ React9.createElement("div", { style: { display: "grid", placeItems: "center", gap: 10, padding: "10px 0" } }, /* @__PURE__ */ React9.createElement(Avatar, { name, size: "xl", seed: user.email }), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("div", { className: "tile-name" }, name), /* @__PURE__ */ React9.createElement("div", { className: "tile-meta" }, user.email)), /* @__PURE__ */ React9.createElement("span", { className: "pill pill-leave" }, roleLabel(user)), me6 && /* @__PURE__ */ React9.createElement("div", { className: "tile-meta" }, me6.roll, " · ", me6.cls)))));
 }
 async function saveDetails(user, details) {
   saveProfile(user.email, details);
-  if (!getAuth().demo && !svc7.isMock()) {
+  if (!getAuth2().demo && !svc7.isMock()) {
     try {
-      const { user: updated } = await api("PUT", "/profile", details);
-      saveAuth({ ...getAuth(), user: { ...getAuth().user, ...updated } });
+      const { user: updated } = await api2("PUT", "/profile", details);
+      saveAuth({ ...getAuth2(), user: { ...getAuth2().user, ...updated } });
     } catch (err) {
       return toast5(err.message, { error: true });
     }
@@ -867,7 +1083,7 @@ async function saveDetails(user, details) {
 }
 function Settings({ user }) {
   const mock = svc7.getSource() === "mock";
-  const { demo } = getAuth();
+  const { demo } = getAuth2();
   const toggleDemo = (e) => {
     svc7.chooseDemo(e.target.checked);
     location.reload();
@@ -877,37 +1093,37 @@ function Settings({ user }) {
     toast5("Demo data reset");
     setTimeout(() => location.reload(), 600);
   };
-  return /* @__PURE__ */ React8.createElement("div", null, /* @__PURE__ */ React8.createElement(PageHead, { title: "Settings", sub: "Where your data comes from." }), /* @__PURE__ */ React8.createElement("div", { className: "stack", style: { maxWidth: 720 } }, /* @__PURE__ */ React8.createElement(Card, { title: "Data source" }, /* @__PURE__ */ React8.createElement("dl", { className: "kv" }, /* @__PURE__ */ React8.createElement("dt", null, "Currently using"), /* @__PURE__ */ React8.createElement("dd", null, mock ? "Generated demo data" : "Your server (Express + Supabase)"), /* @__PURE__ */ React8.createElement("dt", null, "Signed in as"), /* @__PURE__ */ React8.createElement("dd", null, user.email, " (", user.role, ")")), isStaff() && /* @__PURE__ */ React8.createElement("label", { className: "row", style: { marginTop: 18, gap: 10, cursor: "pointer" } }, /* @__PURE__ */ React8.createElement("input", { type: "checkbox", defaultChecked: !!(svc7.demoChosen() || demo), disabled: !!demo, onChange: toggleDemo }), /* @__PURE__ */ React8.createElement("span", null, /* @__PURE__ */ React8.createElement("b", null, "Use demo data"), /* @__PURE__ */ React8.createElement("div", { className: "c-muted", style: { fontSize: 12.5 } }, "Preview the app with 184 generated students. Nothing is sent to the server. Only affects your account.")))), mock && /* @__PURE__ */ React8.createElement(
+  return /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement(PageHead, { title: "Settings", sub: "Where your data comes from." }), /* @__PURE__ */ React9.createElement("div", { className: "stack", style: { maxWidth: 720 } }, /* @__PURE__ */ React9.createElement(Card, { title: "Data source" }, /* @__PURE__ */ React9.createElement("dl", { className: "kv" }, /* @__PURE__ */ React9.createElement("dt", null, "Currently using"), /* @__PURE__ */ React9.createElement("dd", null, mock ? "Generated demo data" : "Your server (Express + Supabase)"), /* @__PURE__ */ React9.createElement("dt", null, "Signed in as"), /* @__PURE__ */ React9.createElement("dd", null, user.email, " (", user.role, ")")), isStaff() && /* @__PURE__ */ React9.createElement("label", { className: "row", style: { marginTop: 18, gap: 10, cursor: "pointer" } }, /* @__PURE__ */ React9.createElement("input", { type: "checkbox", defaultChecked: !!(svc7.demoChosen() || demo), disabled: !!demo, onChange: toggleDemo }), /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("b", null, "Use demo data"), /* @__PURE__ */ React9.createElement("div", { className: "c-muted", style: { fontSize: 12.5 } }, "Preview the app with 184 generated students. Nothing is sent to the server. Only affects your account.")))), mock && /* @__PURE__ */ React9.createElement(
     Card,
     {
       title: "Demo data",
       sub: "Changes you make in demo mode are saved in this browser.",
-      actions: /* @__PURE__ */ React8.createElement(Button, { label: "Reset demo data", variant: "danger", icon: "rotate-ccw", onClick: reset })
+      actions: /* @__PURE__ */ React9.createElement(Button, { label: "Reset demo data", variant: "danger", icon: "rotate-ccw", onClick: reset })
     }
   )));
 }
 var profile_default = reactPage7(async (render, ctx) => {
-  const user = getAuth().user;
+  const user = getAuth2().user;
   if (ctx.route !== "profile") {
-    render(/* @__PURE__ */ React8.createElement(Settings, { user }));
+    render(/* @__PURE__ */ React9.createElement(Settings, { user }));
     return;
   }
   const local = getProfile(user.email) || {};
   const [first = "", ...rest] = String(user.name || "").split(" ");
   const initial = { firstName: local.firstName || first, lastName: local.lastName || rest.join(" "), phone: local.phone || user.phone || "" };
-  render(/* @__PURE__ */ React8.createElement(Profile, { initial, user, me: svc7.me(), fallbackName: ctx.name, onSave: (details) => saveDetails(user, details) }));
+  render(/* @__PURE__ */ React9.createElement(Profile, { initial, user, me: svc7.me(), fallbackName: ctx.name, onSave: (details) => saveDetails(user, details) }));
 });
 
 // ../frontend/assets/js/pages/student-overview.jsx
 import { isoDate as isoDate4, addDays as addDays2, fmtLong, fmtDow, parseISO as parseISO5, fmtShort as fmtShort5, pct1 as pct12 } from "../core/html.js";
-import React9, { reactPage as reactPage8 } from "../core/react.js";
+import React10, { reactPage as reactPage8 } from "../core/react.js";
 import { weekBars } from "../core/charts.js";
 import * as svc8 from "../data/services.js";
 var DAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 var weekLabel = (s) => ({ P: "Present", L: "Late", LV: "Leave", A: "Absent" })[s] || "";
 var muted = { fontSize: 12 };
 function Page3({ name, today, stats, left, right }) {
-  return /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement(PageHead, { date: fmtLong(today), title: `Hi ${name.split(" ")[0]}. Good to see you.`, sub: "Here’s where your attendance stands today." }, /* @__PURE__ */ React9.createElement("div", { className: "page-actions" }, /* @__PURE__ */ React9.createElement(LinkButton, { label: "Apply for leave", href: "#/apply-leave", icon: "send" }), /* @__PURE__ */ React9.createElement(LinkButton, { label: "My attendance", href: "#/my-attendance", variant: "primary", icon: "chart-pie" }))), stats, /* @__PURE__ */ React9.createElement("div", { className: "grid-main" }, /* @__PURE__ */ React9.createElement("div", { className: "stack" }, left), /* @__PURE__ */ React9.createElement("div", { className: "stack" }, right)));
+  return /* @__PURE__ */ React10.createElement("div", null, /* @__PURE__ */ React10.createElement(PageHead, { date: fmtLong(today), title: `Hi ${name.split(" ")[0]}. Good to see you.`, sub: "Here’s where your attendance stands today." }, /* @__PURE__ */ React10.createElement("div", { className: "page-actions" }, /* @__PURE__ */ React10.createElement(LinkButton, { label: "Apply for leave", href: "#/apply-leave", icon: "send" }), /* @__PURE__ */ React10.createElement(LinkButton, { label: "My attendance", href: "#/my-attendance", variant: "primary", icon: "chart-pie" }))), stats, /* @__PURE__ */ React10.createElement("div", { className: "grid-main" }, /* @__PURE__ */ React10.createElement("div", { className: "stack" }, left), /* @__PURE__ */ React10.createElement("div", { className: "stack" }, right)));
 }
 function WeekCard({ today, map }) {
   const days = Array.from({ length: 7 }, (_, i) => addDays2(today, i - 6));
@@ -921,40 +1137,40 @@ function WeekCard({ today, map }) {
     format: label,
     tooltipLabel: label
   });
-  return /* @__PURE__ */ React9.createElement(Card, { title: "Your week", sub: "A full bar for each day you were there" }, /* @__PURE__ */ React9.createElement("div", { className: "chart-box" }, /* @__PURE__ */ React9.createElement(ChartCanvas, { "aria-label": "Your last 7 days", draw })), /* @__PURE__ */ React9.createElement("div", { className: "row", style: { gap: 8, marginTop: 14 } }, days.map((d) => /* @__PURE__ */ React9.createElement("span", { key: isoDate4(d), className: "row", style: { gap: 6, fontSize: 12 } }, fmtDow(d), " ", /* @__PURE__ */ React9.createElement(StatusPill, { status: map[isoDate4(d)]?.status || "none" })))));
+  return /* @__PURE__ */ React10.createElement(Card, { title: "Your week", sub: "A full bar for each day you were there" }, /* @__PURE__ */ React10.createElement("div", { className: "chart-box" }, /* @__PURE__ */ React10.createElement(ChartCanvas, { "aria-label": "Your last 7 days", draw })), /* @__PURE__ */ React10.createElement("div", { className: "row", style: { gap: 8, marginTop: 14 } }, days.map((d) => /* @__PURE__ */ React10.createElement("span", { key: isoDate4(d), className: "row", style: { gap: 6, fontSize: 12 } }, fmtDow(d), " ", /* @__PURE__ */ React10.createElement(StatusPill, { status: map[isoDate4(d)]?.status || "none" })))));
 }
 function TodayClasses({ me: me6, todays, bySub }) {
-  return /* @__PURE__ */ React9.createElement(Card, { title: "Today’s classes", sub: me6.cls }, todays.length ? /* @__PURE__ */ React9.createElement("div", null, todays.map(({ slot, time }) => {
+  return /* @__PURE__ */ React10.createElement(Card, { title: "Today’s classes", sub: me6.cls }, todays.length ? /* @__PURE__ */ React10.createElement("div", null, todays.map(({ slot, time }) => {
     const s = bySub[slot.code];
     const color = s?.color || "#6B7280";
-    return /* @__PURE__ */ React9.createElement("div", { key: time, className: "mark-row" }, /* @__PURE__ */ React9.createElement("span", { className: "tile-icon", style: { background: `${color}1F`, color } }, /* @__PURE__ */ React9.createElement(Icon, { name: "book-open" })), /* @__PURE__ */ React9.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React9.createElement("div", { style: { fontWeight: 600 } }, s?.name || slot.code), /* @__PURE__ */ React9.createElement("div", { className: "c-muted", style: muted }, s?.teacher || "", slot.room ? ` · ${slot.room}` : "")), /* @__PURE__ */ React9.createElement("b", { style: { fontVariantNumeric: "tabular-nums" } }, time));
-  })) : /* @__PURE__ */ React9.createElement(EmptyState, { title: "No classes scheduled today", icon: "coffee" }));
+    return /* @__PURE__ */ React10.createElement("div", { key: time, className: "mark-row" }, /* @__PURE__ */ React10.createElement("span", { className: "tile-icon", style: { background: `${color}1F`, color } }, /* @__PURE__ */ React10.createElement(Icon, { name: "book-open" })), /* @__PURE__ */ React10.createElement("div", { style: { flex: 1 } }, /* @__PURE__ */ React10.createElement("div", { style: { fontWeight: 600 } }, s?.name || slot.code), /* @__PURE__ */ React10.createElement("div", { className: "c-muted", style: muted }, s?.teacher || "", slot.room ? ` · ${slot.room}` : "")), /* @__PURE__ */ React10.createElement("b", { style: { fontVariantNumeric: "tabular-nums" } }, time));
+  })) : /* @__PURE__ */ React10.createElement(EmptyState, { title: "No classes scheduled today", icon: "coffee" }));
 }
 function WarningCard({ warn, count }) {
-  return /* @__PURE__ */ React9.createElement("section", { className: "card pink", role: "status" }, /* @__PURE__ */ React9.createElement("div", { className: "mint-row" }, /* @__PURE__ */ React9.createElement("span", { className: "mint-icon", style: { color: "var(--bad-fg)" } }, /* @__PURE__ */ React9.createElement(Icon, { name: "triangle-alert" })), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("div", { className: "mint-title" }, "Low-attendance warning"), /* @__PURE__ */ React9.createElement("div", { className: "mint-sub" }, warn.message || "Your attendance is below the required 75%. Please attend regularly."), /* @__PURE__ */ React9.createElement("div", { className: "c-muted", style: { fontSize: 12, marginTop: 4 } }, "Sent ", fmtShort5(parseISO5(warn.createdAt.slice(0, 10))), count > 1 ? ` · ${count} warnings this term` : ""))));
+  return /* @__PURE__ */ React10.createElement("section", { className: "card pink", role: "status" }, /* @__PURE__ */ React10.createElement("div", { className: "mint-row" }, /* @__PURE__ */ React10.createElement("span", { className: "mint-icon", style: { color: "var(--bad-fg)" } }, /* @__PURE__ */ React10.createElement(Icon, { name: "triangle-alert" })), /* @__PURE__ */ React10.createElement("div", null, /* @__PURE__ */ React10.createElement("div", { className: "mint-title" }, "Low-attendance warning"), /* @__PURE__ */ React10.createElement("div", { className: "mint-sub" }, warn.message || "Your attendance is below the required 75%. Please attend regularly."), /* @__PURE__ */ React10.createElement("div", { className: "c-muted", style: { fontSize: 12, marginTop: 4 } }, "Sent ", fmtShort5(parseISO5(warn.createdAt.slice(0, 10))), count > 1 ? ` · ${count} warnings this term` : ""))));
 }
 function LeaveCard({ requests }) {
-  return /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React10.createElement(
     Card,
     {
       title: "Leave requests",
-      actions: /* @__PURE__ */ React9.createElement("a", { className: "link-muted", href: "#/apply-leave" }, "New ", /* @__PURE__ */ React9.createElement(Icon, { name: "arrow-up-right" }))
+      actions: /* @__PURE__ */ React10.createElement("a", { className: "link-muted", href: "#/apply-leave" }, "New ", /* @__PURE__ */ React10.createElement(Icon, { name: "arrow-up-right" }))
     },
-    requests.length ? /* @__PURE__ */ React9.createElement("div", null, requests.slice(0, 4).map((r) => /* @__PURE__ */ React9.createElement("div", { key: r.id, className: "row", style: { justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)" } }, /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("b", { style: { fontSize: 13 } }, r.type), /* @__PURE__ */ React9.createElement("div", { className: "c-muted", style: muted }, fmtShort5(parseISO5(r.from)), r.to !== r.from ? ` – ${fmtShort5(parseISO5(r.to))}` : "", r.note ? ` · ${r.note}` : "")), /* @__PURE__ */ React9.createElement(StatusPill, { status: r.status })))) : /* @__PURE__ */ React9.createElement(EmptyState, { title: "No requests yet", icon: "inbox" })
+    requests.length ? /* @__PURE__ */ React10.createElement("div", null, requests.slice(0, 4).map((r) => /* @__PURE__ */ React10.createElement("div", { key: r.id, className: "row", style: { justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--border)" } }, /* @__PURE__ */ React10.createElement("span", null, /* @__PURE__ */ React10.createElement("b", { style: { fontSize: 13 } }, r.type), /* @__PURE__ */ React10.createElement("div", { className: "c-muted", style: muted }, fmtShort5(parseISO5(r.from)), r.to !== r.from ? ` – ${fmtShort5(parseISO5(r.to))}` : "", r.note ? ` · ${r.note}` : "")), /* @__PURE__ */ React10.createElement(StatusPill, { status: r.status })))) : /* @__PURE__ */ React10.createElement(EmptyState, { title: "No requests yet", icon: "inbox" })
   );
 }
 var student_overview_default = reactPage8(async (render, ctx) => {
   const today = /* @__PURE__ */ new Date();
-  const page = (parts) => render(/* @__PURE__ */ React9.createElement(Page3, { name: ctx.name, today, ...parts }));
+  const page = (parts) => render(/* @__PURE__ */ React10.createElement(Page3, { name: ctx.name, today, ...parts }));
   page({
-    stats: /* @__PURE__ */ React9.createElement(SkeletonStats, null),
-    left: /* @__PURE__ */ React9.createElement(SkeletonBlock, { h: 300 }),
-    right: [/* @__PURE__ */ React9.createElement(SkeletonBlock, { key: "a", h: 180 }), /* @__PURE__ */ React9.createElement(SkeletonBlock, { key: "b", h: 140 })]
+    stats: /* @__PURE__ */ React10.createElement(SkeletonStats, null),
+    left: /* @__PURE__ */ React10.createElement(SkeletonBlock, { h: 300 }),
+    right: [/* @__PURE__ */ React10.createElement(SkeletonBlock, { key: "a", h: 180 }), /* @__PURE__ */ React10.createElement(SkeletonBlock, { key: "b", h: 140 })]
   });
   const me6 = svc8.me();
   if (!me6) {
     page({
-      left: /* @__PURE__ */ React9.createElement(Card, null, /* @__PURE__ */ React9.createElement(
+      left: /* @__PURE__ */ React10.createElement(Card, null, /* @__PURE__ */ React10.createElement(
         EmptyState,
         {
           title: "Your account isn’t linked to a student record yet",
@@ -990,7 +1206,7 @@ var student_overview_default = reactPage8(async (render, ctx) => {
   const todays = (tt[DAY[today.getDay()]] || []).map((slot, i) => ({ slot, time: svc8.PERIODS[i] })).filter((x) => x.slot);
   const pending = requests.filter((r) => r.status === "pending");
   page({
-    stats: /* @__PURE__ */ React9.createElement("div", { className: "stats" }, /* @__PURE__ */ React9.createElement(
+    stats: /* @__PURE__ */ React10.createElement("div", { className: "stats" }, /* @__PURE__ */ React10.createElement(
       StatCard,
       {
         label: "Today",
@@ -1001,7 +1217,7 @@ var student_overview_default = reactPage8(async (render, ctx) => {
         tone: "lavender",
         wide: true
       }
-    ), /* @__PURE__ */ React9.createElement(
+    ), /* @__PURE__ */ React10.createElement(
       StatCard,
       {
         label: "Overall",
@@ -1010,13 +1226,13 @@ var student_overview_default = reactPage8(async (render, ctx) => {
         note: `${attended} of ${total} classes`,
         tone: "peach"
       }
-    ), /* @__PURE__ */ React9.createElement(StatCard, { label: "Streak", value: two(streak), icon: "flame", note: streak ? "Days present in a row" : "Start a new streak today", tone: "mint" }), /* @__PURE__ */ React9.createElement(StatCard, { label: "Absences", value: two(recs.filter((r) => r.status === "A").length), icon: "user-x", note: "Leave doesn’t count here", tone: "pink" })),
-    left: [/* @__PURE__ */ React9.createElement(WeekCard, { key: "week", today, map }), /* @__PURE__ */ React9.createElement(TodayClasses, { key: "today", me: me6, todays, bySub })],
+    ), /* @__PURE__ */ React10.createElement(StatCard, { label: "Streak", value: two(streak), icon: "flame", note: streak ? "Days present in a row" : "Start a new streak today", tone: "mint" }), /* @__PURE__ */ React10.createElement(StatCard, { label: "Absences", value: two(recs.filter((r) => r.status === "A").length), icon: "user-x", note: "Leave doesn’t count here", tone: "pink" })),
+    left: [/* @__PURE__ */ React10.createElement(WeekCard, { key: "week", today, map }), /* @__PURE__ */ React10.createElement(TodayClasses, { key: "today", me: me6, todays, bySub })],
     right: [
-      warnings[0] && /* @__PURE__ */ React9.createElement(WarningCard, { key: "warn", warn: warnings[0], count: warnings.length }),
-      /* @__PURE__ */ React9.createElement("section", { key: "bunk", className: "card purple" }, /* @__PURE__ */ React9.createElement("div", { className: "follow-title" }, "Bunk check ", /* @__PURE__ */ React9.createElement(Icon, { name: "sparkles" })), /* @__PURE__ */ React9.createElement("p", { className: "follow-text" }, total ? /* @__PURE__ */ React9.createElement(BunkLine, { ...b, target: 75 }) : "Once classes are recorded you’ll see how many you can miss."), /* @__PURE__ */ React9.createElement(LinkButton, { label: "Open calculator", href: "#/my-attendance", variant: "white", iconRight: "arrow-right" })),
-      /* @__PURE__ */ React9.createElement(LeaveCard, { key: "leave", requests }),
-      /* @__PURE__ */ React9.createElement("section", { key: "goal", className: "card mint" }, /* @__PURE__ */ React9.createElement("div", { className: "mint-row" }, /* @__PURE__ */ React9.createElement("span", { className: "mint-icon" }, /* @__PURE__ */ React9.createElement(Icon, { name: "target" })), /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("div", { className: "mint-title" }, overall === null ? "Goal: 75%" : overall >= 75 ? "Above the 75% line." : "Below the 75% line."), /* @__PURE__ */ React9.createElement("div", { className: "mint-sub" }, pending.length ? `${pending.length} leave request${pending.length === 1 ? "" : "s"} awaiting review` : "No pending leave requests", overall !== null ? ` · ${pct12(overall)}% overall` : ""))))
+      warnings[0] && /* @__PURE__ */ React10.createElement(WarningCard, { key: "warn", warn: warnings[0], count: warnings.length }),
+      /* @__PURE__ */ React10.createElement("section", { key: "bunk", className: "card purple" }, /* @__PURE__ */ React10.createElement("div", { className: "follow-title" }, "Bunk check ", /* @__PURE__ */ React10.createElement(Icon, { name: "sparkles" })), /* @__PURE__ */ React10.createElement("p", { className: "follow-text" }, total ? /* @__PURE__ */ React10.createElement(BunkLine, { ...b, target: 75 }) : "Once classes are recorded you’ll see how many you can miss."), /* @__PURE__ */ React10.createElement(LinkButton, { label: "View my attendance", href: "#/my-attendance", variant: "white", iconRight: "arrow-right" })),
+      /* @__PURE__ */ React10.createElement(LeaveCard, { key: "leave", requests }),
+      /* @__PURE__ */ React10.createElement("section", { key: "goal", className: "card mint" }, /* @__PURE__ */ React10.createElement("div", { className: "mint-row" }, /* @__PURE__ */ React10.createElement("span", { className: "mint-icon" }, /* @__PURE__ */ React10.createElement(Icon, { name: "target" })), /* @__PURE__ */ React10.createElement("div", null, /* @__PURE__ */ React10.createElement("div", { className: "mint-title" }, overall === null ? "Goal: 75%" : overall >= 75 ? "Above the 75% line." : "Below the 75% line."), /* @__PURE__ */ React10.createElement("div", { className: "mint-sub" }, pending.length ? `${pending.length} leave request${pending.length === 1 ? "" : "s"} awaiting review` : "No pending leave requests", overall !== null ? ` · ${pct12(overall)}% overall` : ""))))
     ]
   });
 });

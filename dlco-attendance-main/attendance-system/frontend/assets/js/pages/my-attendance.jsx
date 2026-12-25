@@ -1,9 +1,10 @@
-/* Student — My Attendance: subject ring, calendar heatmap, bunk calculator. */
+/* Student — My Attendance: subject ring, DLCO Buddy, calendar heatmap. */
 import { isoDate, parseISO, addDays, fmtShort, pct1 } from '../core/html.js';
-import React, { useState, reactPage } from '../core/react.js';
+import React, { reactPage } from '../core/react.js';
 import { ring } from '../core/charts.js';
 import * as svc from '../data/services.js';
 import { Card, StatCard, StatusPill, Icon, PageHead, SkeletonBlock, SkeletonStats, EmptyState, ChartCanvas } from '../components-react.jsx';
+import DlcoBuddy from '../dlco-buddy.jsx';
 
 const ATTENDED = new Set(['P', 'L', 'LV']); // same rule as /api/report: leave isn't an absence
 
@@ -105,76 +106,6 @@ function BreakdownRing({ count, total, overall }) {
   );
 }
 
-/* ── bunk calculator ── */
-const faded = { fontSize: 12.5, opacity: 0.85 };
-function BunkCalculator({ subjStats, attended, total }) {
-  const [target, setTarget] = useState(75);
-  const p = target / 100;
-  const rows = subjStats?.length
-    ? subjStats.map((s) => ({ name: s.subject?.short || s.code, full: s.subject?.name || s.code, ...bunk(s.attended, s.held, p), a: s.attended, t: s.held }))
-    : null;
-  const base = rows && svc.isMock() ? rows.reduce((acc, r) => ({ a: acc.a + r.a, t: acc.t + r.t }), { a: 0, t: 0 }) : { a: attended, t: total };
-  const o = bunk(base.a, base.t, p);
-  return (
-    <section className="card purple" style={{ height: '100%' }}>
-      <div className="follow-title">
-        Bunk calculator <Icon name="calculator" />
-      </div>
-      <p className="follow-text" style={{ marginBottom: 14 }}>
-        {base.t ? <BunkLine {...o} target={target} /> : 'Once classes are recorded, this tells you how many you can miss.'}
-      </p>
-      <div className="row" style={{ marginBottom: 14, gap: 8 }}>
-        <label htmlFor="target" style={faded}>
-          Target
-        </label>
-        <select
-          id="target"
-          className="select"
-          value={target}
-          onChange={(e) => setTarget(Number(e.target.value))}
-          style={{ width: 'auto', height: 34, backgroundColor: 'rgba(255,255,255,.14)', borderColor: 'rgba(255,255,255,.25)', color: '#fff' }}
-        >
-          {[60, 65, 70, 75, 80, 85, 90].map((v) => (
-            <option key={v} value={v} style={{ color: '#1A1A1A' }}>
-              {v}%
-            </option>
-          ))}
-        </select>
-        <span style={faded}>
-          {base.a} of {base.t} attended
-        </span>
-      </div>
-      {rows && (
-        <div style={{ background: 'rgba(255,255,255,.1)', borderRadius: 14, padding: '6px 12px' }}>
-          {rows.map((r) => (
-            <div
-              key={r.name}
-              className="row"
-              style={{ justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid rgba(255,255,255,.12)', fontSize: 13, flexWrap: 'nowrap' }}
-            >
-              <span title={r.full} style={{ minWidth: 52, fontWeight: 600 }}>
-                {r.name}
-              </span>
-              <span style={{ opacity: 0.85 }}>{pct1(r.pct * 100)}%</span>
-              <span style={{ textAlign: 'right' }}>
-                {r.need ? (
-                  <React.Fragment>
-                    <b>+{r.need}</b> to attend
-                  </React.Fragment>
-                ) : (
-                  <React.Fragment>
-                    <b>{r.skip}</b> can skip
-                  </React.Fragment>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
 /* ── heatmap ── */
 const HEAT_LEGEND = [
   ['#4ADE80', 'Present'],
@@ -247,7 +178,7 @@ function Heatmap({ recs }) {
   );
 }
 
-function MyAttendance({ me, recs, subjStats }) {
+function MyAttendance({ user, me, recs, subjStats }) {
   const count = (s) => recs.filter((r) => r.status === s).length;
   const two = (n) => String(n).padStart(2, '0');
   const total = recs.length;
@@ -263,7 +194,7 @@ function MyAttendance({ me, recs, subjStats }) {
             ? 'No classes recorded yet.'
             : overall >= 75
               ? 'You’re on track. Keep the streak going.'
-              : 'You’re below 75% — the calculator below shows how to get back.'
+              : <BunkLine {...bunk(attended, total, 0.75)} target={75} />
         }
       />
       <div className="stats">
@@ -290,7 +221,7 @@ function MyAttendance({ me, recs, subjStats }) {
       <div className="grid-2" style={{ marginBottom: 20 }}>
         <div>{subjStats?.length ? <SubjectRing subjStats={subjStats} /> : <BreakdownRing count={count} total={total} overall={overall} />}</div>
         <div>
-          <BunkCalculator subjStats={subjStats} attended={attended} total={total} />
+          <DlcoBuddy user={user} />
         </div>
       </div>
       <Heatmap recs={recs} />
@@ -311,6 +242,9 @@ export default reactPage(async (render, ctx) => {
             sub={`You’re signed in as ${ctx.user.email}. Ask your admin to add you (or fix your email) on their Students page using exactly this address — your attendance, timetable and leave will appear here automatically.`}
           />
         </Card>
+        <div style={{ marginTop: 20 }}>
+          <DlcoBuddy user={ctx.user} />
+        </div>
       </div>,
     );
     return;
@@ -329,5 +263,5 @@ export default reactPage(async (render, ctx) => {
 
   const [recs, subjStats] = await Promise.all([svc.getAttendance(), svc.getSubjectStats(me.id)]);
   if (ctx.isStale()) return;
-  render(<MyAttendance me={me} recs={recs} subjStats={subjStats} />);
+  render(<MyAttendance user={ctx.user} me={me} recs={recs} subjStats={subjStats} />);
 });

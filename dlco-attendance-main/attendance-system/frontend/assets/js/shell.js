@@ -88,7 +88,7 @@ const NOTIFS = {
     { text: 'Assign teachers to classes and subjects', time: 'Staff', href: '#/staff' },
   ],
   student: [
-    { text: 'Check how many classes you can still skip', time: 'Today', href: '#/my-attendance' },
+    { text: 'Check how many classes you can still skip', time: 'Today', href: '#/overview' },
   ],
 };
 

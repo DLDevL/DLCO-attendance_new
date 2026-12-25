@@ -223,7 +223,7 @@ export default reactPage(async (render, ctx) => {
           Bunk check <Icon name="sparkles" />
         </div>
         <p className="follow-text">{total ? <BunkLine {...b} target={75} /> : 'Once classes are recorded you’ll see how many you can miss.'}</p>
-        <LinkButton label="Open calculator" href="#/my-attendance" variant="white" iconRight="arrow-right" />
+        <LinkButton label="View my attendance" href="#/my-attendance" variant="white" iconRight="arrow-right" />
       </section>,
       <LeaveCard key="leave" requests={requests} />,
       <section key="goal" className="card mint">
