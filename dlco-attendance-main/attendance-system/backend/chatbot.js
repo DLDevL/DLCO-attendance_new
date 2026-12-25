@@ -19,8 +19,9 @@ function setting(name) {
 
 const TROUBLE = 'Oops! I’m having a little trouble connecting right now. Please try again in a moment. 😊';
 const TIMEOUT_MS = 40000; // a little longer than the service's own Gemini timeout
+const READY_TIMEOUT_MS = 20000;
 
-async function forward(req, res, method, route, body) {
+async function forward(req, res, method, route, body, timeout = TIMEOUT_MS) {
   const url = setting('AI_SERVICE_URL') || 'http://127.0.0.1:8001';
   const token = setting('AI_SERVICE_TOKEN');
   if (!token) {
@@ -32,19 +33,25 @@ async function forward(req, res, method, route, body) {
       method,
       headers: { 'Content-Type': 'application/json', 'X-Service-Token': token, 'X-Student-Id': req.user.id },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(TIMEOUT_MS)
+      signal: AbortSignal.timeout(timeout)
     });
     const data = await r.json();
     // 401 here means the two services' tokens differ. It isn't the student's login, so don't say so.
     if (r.status === 401) throw new Error('AI_SERVICE_TOKEN does not match the AI service');
+    if (data.status === 'not_configured') throw new Error('the AI service has no GEMINI_API_KEY or AI_SERVICE_TOKEN');
     res.status(r.status).json(data);
   } catch (e) {
     console.warn('DLCO Buddy unavailable:', e.cause?.code || e.message);
-    res.status(503).json({ error: TROUBLE });
+    // No answer in time, or the host's own HTML error page: a sleeping free instance is starting up.
+    const starting = e.name === 'TimeoutError' || e.name === 'SyntaxError';
+    res.status(503).json({ error: TROUBLE, ...(starting && { code: 'starting' }) });
   }
 }
 
 const router = express.Router();
+
+// GET /api/chat/ready — wakes the AI service if its host put it to sleep. Never calls Gemini.
+router.get('/ready', (req, res) => forward(req, res, 'GET', '/api/health', undefined, READY_TIMEOUT_MS));
 
 // POST /api/chat — { message, session_id }
 router.post('/', (req, res) => {

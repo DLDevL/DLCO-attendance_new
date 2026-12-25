@@ -84,6 +84,10 @@ curl.exe -H "X-Service-Token: <AI_SERVICE_TOKEN>" http://127.0.0.1:8001/api/stat
 
 It returns `total_requests`, `answered_locally`, `cache_hits`, `cache_misses`, `cache_hit_ratio`, `gemini_calls`, `gemini_failures`, `model` and `cached_answers`. Google AI Studio shows your actual quota and billing.
 
+## Hosts that sleep
+
+Free hosts such as Render's put the service to sleep when it isn't used, and starting again takes up to a minute. The chat wakes it when a student opens the page (`GET /api/chat/ready` in Express, which calls `/api/health` here) and holds questions until it answers, so students see "I'm just waking up" instead of an error. This never calls Gemini. Conversations, and the cache if there is no persistent disk, are lost when it sleeps.
+
 ## Endpoints
 
 | Endpoint | Needs | Does |
@@ -94,7 +98,7 @@ It returns `total_requests`, `answered_locally`, `cache_hits`, `cache_misses`, `
 | `GET /api/stats` | token | counters |
 | `DELETE /api/cache` | token | removes every cached answer |
 
-Express exposes only the first two, to signed-in students.
+Express passes on only the two chat endpoints and the health check, to signed-in students.
 
 ## Troubleshooting
 
@@ -126,4 +130,4 @@ Vercel hosts only the Express app. Run this service on a host that keeps one Pyt
 
 1. Start it with `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, behind HTTPS.
 2. Set `GEMINI_API_KEY`, `GEMINI_MODEL` and `AI_SERVICE_TOKEN` there.
-3. In Vercel, set `AI_SERVICE_URL` (the `https://` address) and the same `AI_SERVICE_TOKEN`.
+3. In Vercel, set `AI_SERVICE_URL` (the `https://` address) and the same `AI_SERVICE_TOKEN` for Production, then **redeploy**: variables only apply to new deployments.
